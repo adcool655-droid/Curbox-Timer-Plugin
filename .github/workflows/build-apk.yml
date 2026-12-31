@@ -27,11 +27,9 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Grant execute permission for gradlew
-        working-directory: table-presence-timer
         run: chmod +x gradlew
 
       - name: Build Plain and Stream Debug APKs
-        working-directory: table-presence-timer
         run: ./gradlew testPlainDebugUnitTest assemblePlainDebug assembleStreamDebug
 
       - name: Upload APKs
@@ -39,15 +37,15 @@ jobs:
         with:
           name: table-presence-timer-apks
           path: |
-            table-presence-timer/app/build/outputs/apk/plain/debug/*.apk
-            table-presence-timer/app/build/outputs/apk/stream/debug/*.apk
+            app/build/outputs/apk/plain/debug/*.apk
+            app/build/outputs/apk/stream/debug/*.apk
 
       - name: Create Release and Upload APKs (when tag v* is pushed)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            table-presence-timer/app/build/outputs/apk/plain/debug/*.apk
-            table-presence-timer/app/build/outputs/apk/stream/debug/*.apk
+            app/build/outputs/apk/plain/debug/*.apk
+            app/build/outputs/apk/stream/debug/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
