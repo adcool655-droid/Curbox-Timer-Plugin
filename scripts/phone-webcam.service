@@ -1,0 +1,9 @@
+[Unit]
+Description=Phone USB webcam
+
+[Service]
+ExecStart=%h/.local/bin/pc-webcam.sh
+Restart=always
+
+[Install]
+WantedBy=default.target
