@@ -3,7 +3,7 @@ package neth.iecal.curboxtablepresence
 import android.content.Context
 import java.time.LocalDate
 
-/** Settings, normalized zones, totals and session timestamps. Never images. */
+/** Settings, totals and session timestamps. Never images. */
 class Store(context: Context) {
     private val p = context.getSharedPreferences("presence", Context.MODE_PRIVATE)
     var curboxPackage: String?
@@ -47,11 +47,7 @@ class Store(context: Context) {
     fun add(ms: Long, sessionStart: Long) = p.edit()
         .putLong(key, totalMs + ms).putLong("s_$sessionStart", System.currentTimeMillis()).apply()
 
-    private fun read(k: String) = p.getString(k, null)?.split(",")?.map { it.toFloat() }
-        ?.let { Box(it[0], it[1], it[2], it[3]) }
-    fun table(camera: String) = read("table_$camera")
-    fun zone(camera: String) = read("zone_$camera")
-    fun calibrate(camera: String, table: Box, zone: Box) = p.edit()
-        .putString("table_$camera", table.run { "$l,$t,$r,$b" })
-        .putString("zone_$camera", zone.run { "$l,$t,$r,$b" }).apply()
+    var leniency: Float
+        get() = p.getFloat("leniency", 1f)
+        set(v) = p.edit().putFloat("leniency", v).apply()
 }
