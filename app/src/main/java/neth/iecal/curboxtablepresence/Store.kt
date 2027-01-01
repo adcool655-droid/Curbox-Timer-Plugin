@@ -30,6 +30,18 @@ class Store(context: Context) {
         get() = p.getBoolean("flip", false)
         set(v) = p.edit().putBoolean("flip", v).apply()
 
+    var streaming: Boolean
+        get() = p.getBoolean("streaming", false)
+        set(v) = p.edit().putBoolean("streaming", v).apply()
+
+    var wifiStream: Boolean
+        get() = p.getBoolean("wifi_stream", false)
+        set(v) = p.edit().putBoolean("wifi_stream", v).apply()
+    /** Created once, so the OBS URL stays the same. */
+    val streamToken: String
+        get() = p.getString("stream_token", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+            .also { p.edit().putString("stream_token", it).apply() }
+
     private val key get() = if (dailyReset) "total_${LocalDate.now()}" else "total_all"
     val totalMs get() = p.getLong(key, 0)
     fun add(ms: Long, sessionStart: Long) = p.edit()
