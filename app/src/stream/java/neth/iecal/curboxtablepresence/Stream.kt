@@ -114,7 +114,7 @@ object Stream {
     /** The phone's Wi-Fi or hotspot IPv4 address, if it has one. */
     fun address(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && listOf("wlan", "swlan", "ap").any(it.name::startsWith) }
+            .filter { nic -> nic.isUp && listOf("wlan", "swlan", "ap").any { nic.name.startsWith(it) } }
             .flatMap { it.inetAddresses.toList() }
             .firstOrNull { it is Inet4Address }?.hostAddress
     }.getOrNull()
