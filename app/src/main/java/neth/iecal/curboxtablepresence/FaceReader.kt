@@ -19,7 +19,7 @@ class FaceReader {
             ?.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
             ?: return FloatArray(5)
         val eyes = listOfNotNull(face.leftEyeOpenProbability, face.rightEyeOpenProbability)
-        return floatArrayOf(1f, face.headEulerAngleY / 45, face.headEulerAngleX / 45, face.headEulerAngleZ / 45,
+        return floatArrayOf(1f, face.getHeadEulerAngleY() / 45, face.getHeadEulerAngleX() / 45, face.getHeadEulerAngleZ() / 45,
             if (eyes.isEmpty()) 0.5f else eyes.average().toFloat())
     }
 
