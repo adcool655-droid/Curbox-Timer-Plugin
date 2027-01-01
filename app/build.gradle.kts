@@ -93,6 +93,9 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+    implementation("com.google.ai.edge.litert:litert:1.4.0")
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    testImplementation(libs.junit)
 
     implementation("com.google.ai.edge.litert:litert:1.4.0")
     testImplementation(libs.junit)
