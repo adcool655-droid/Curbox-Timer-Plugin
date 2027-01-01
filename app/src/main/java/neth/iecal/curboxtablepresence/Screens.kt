@@ -21,6 +21,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 fun cameraId(c: Context, back: Boolean): String {
     val facing = if (back) CameraCharacteristics.LENS_FACING_BACK else CameraCharacteristics.LENS_FACING_FRONT
@@ -47,6 +49,10 @@ fun hms(ms: Long) = "%02d:%02d:%02d".format(ms / 3600000, ms / 60000 % 60, ms / 
 @Composable
 fun PresenceScreen(activity: ComponentActivity, onTick: (Boolean) -> Unit = {}) {
     val store = remember { Store(activity) }
+    // Restore the saved stream toggle before the camera starts.
+    LaunchedEffect(Unit) {
+        if (Stream.available) { Stream.token = store.streamToken; Stream.wifi = store.wifiStream; Stream.enabled = store.streaming }
+    }
     var back by remember { mutableStateOf(store.backCamera) }
     var rotation by remember { mutableIntStateOf(store.rotation) }
     var flip by remember { mutableStateOf(store.flip) }
@@ -75,6 +81,9 @@ fun PresenceScreen(activity: ComponentActivity, onTick: (Boolean) -> Unit = {}) 
         var disposed = false
         lastFrame = SystemClock.elapsedRealtime(); lost = false
         val exec = Executors.newSingleThreadExecutor()
+        // Detection has its own thread so inference never holds up streamed frames.
+        val detectExec = Executors.newSingleThreadExecutor()
+        val busy = AtomicBoolean(false)
         val detector = PersonDetector(activity)
         val machine = PresenceMachine()
         var start = 0L
@@ -85,7 +94,7 @@ fun PresenceScreen(activity: ComponentActivity, onTick: (Boolean) -> Unit = {}) 
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).build()
         analysis.setAnalyzer(exec) { image ->
             val now = SystemClock.elapsedRealtime()
-            val detect = now - processed >= 250
+            val detect = now - processed >= 250 && !busy.get()
             if (detect || Stream.active) {
                 val m = Matrix().apply { postRotate((image.imageInfo.rotationDegrees + rotation).toFloat())
                     if (flip) postScale(-1f, 1f)
@@ -94,19 +103,23 @@ fun PresenceScreen(activity: ComponentActivity, onTick: (Boolean) -> Unit = {}) 
                 val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
                 Stream.offer(bmp)
                 if (detect) {
-                processed = now
-                val z = zone
-                val (s, box) = if (z == null || calibrating) Seen.UNCERTAIN to null
-                    else runCatching { detector.judge(bmp, z) }.getOrDefault(Seen.UNCERTAIN to null)
-                val was = machine.counting
-                val credit = machine.update(s, now)
-                if (machine.counting && !was) { start = System.currentTimeMillis(); session = 0 }
-                if (credit > 0) store.add(credit, start)
-                ContextCompat.getMainExecutor(activity).execute {
-                    frame = bmp; seen = s; person = box; session += credit
-                    total = store.totalMs; lastFrame = now; tick(machine.counting)
+                    processed = now
+                    busy.set(true)
+                    detectExec.execute {
+                        val z = zone
+                        val (s, box) = if (z == null || calibrating) Seen.UNCERTAIN to null
+                            else runCatching { detector.judge(bmp, z) }.getOrDefault(Seen.UNCERTAIN to null)
+                        val was = machine.counting
+                        val credit = machine.update(s, now)
+                        if (machine.counting && !was) { start = System.currentTimeMillis(); session = 0 }
+                        if (credit > 0) store.add(credit, start)
+                        ContextCompat.getMainExecutor(activity).execute {
+                            frame = bmp; seen = s; person = box; session += credit
+                            total = store.totalMs; lastFrame = now; tick(machine.counting)
+                        }
+                        busy.set(false)
+                    }
                 }
-            }
             }
             image.close()
         }
@@ -119,7 +132,9 @@ fun PresenceScreen(activity: ComponentActivity, onTick: (Boolean) -> Unit = {}) 
         onDispose {
             disposed = true
             if (future.isDone) future.get().unbind(analysis)
-            analysis.clearAnalyzer(); exec.execute { detector.close() }; exec.shutdown()
+            analysis.clearAnalyzer()
+            // Queued behind any running frame, so nothing is submitted after shutdown.
+            exec.execute { detectExec.execute { detector.close() }; detectExec.shutdown() }; exec.shutdown()
         }
     }
     LaunchedEffect(Unit) {
@@ -166,8 +181,17 @@ fun PresenceScreen(activity: ComponentActivity, onTick: (Boolean) -> Unit = {}) 
             Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)} of ${store.targetMinutes} min")
             TextButton({ calibrating = true; drawZone = false }) { Text("Recalibrate") }
             if (Stream.available) {
-                var on by remember { mutableStateOf(Stream.enabled) }
-                Row { Switch(on, { on = it; Stream.enabled = it }); Text(" Stream to OBS over USB (localhost:8080)") }
+                var on by remember { mutableStateOf(store.streaming) }
+                Row { Switch(on, { on = it; Stream.enabled = it; store.streaming = it }); Text(" Stream to OBS") }
+                if (on) {
+                    var wifi by remember { mutableStateOf(store.wifiStream) }
+                    Row { Switch(wifi, { wifi = it; store.wifiStream = it; Stream.wifi = it }); Text(" Also allow Wi-Fi") }
+                    Text("USB: http://localhost:8080")
+                    if (wifi) {
+                        val ip by produceState<String?>(null) { while (true) { value = Stream.address(); delay(3000) } }
+                        SelectionContainer { Text(ip?.let { "Wi-Fi: http://$it:8080/?key=${store.streamToken}" } ?: "Wi-Fi: not connected") }
+                    }
+                }
             }
         }
     }
