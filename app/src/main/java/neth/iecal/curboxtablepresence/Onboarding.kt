@@ -27,14 +27,9 @@ fun Onboarding(activity: ComponentActivity, store: Store, onDone: () -> Unit) {
                 if (!options) {
                     Text("Camera: to see whether you are studying.")
                     Button({ ask.launch(Manifest.permission.CAMERA) }) { Text(if (camera) "Camera allowed ✓" else "Allow camera") }
-                    Text("Usage access (only for Screen study): to see which app is on screen.")
-                    TextButton({ activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
                 } else {
                     var minutes by remember { mutableIntStateOf(store.targetMinutes) }
                     DurationButton("Target", minutes * 60) { minutes = (it / 60).coerceIn(5, 480); store.targetMinutes = minutes }
-                    var screen by remember { mutableStateOf(store.screenMode) }
-                    Row { Switch(screen, { screen = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
-                    if (screen) ScreenStudyControls(activity, store, null)
                     var leniency by remember { mutableFloatStateOf(store.leniency) }
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
