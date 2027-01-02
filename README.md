@@ -11,6 +11,9 @@ Each release has two APKs. They can be installed side by side.
 | `table-timer-offline-*.apk` | `neth.iecal.curboxtablepresence.offline` | No | No |
 
 ### Updates with Obtainium
+## Add to Obtainium
+- [Online version](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://app/%7B%22id%22%3A%22neth.iecal.curboxtablepresence%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fadcool655-droid%2FCurbox-Timer-Plugin%22%2C%22author%22%3A%22adcool655-droid%22%2C%22name%22%3A%22Table%20Presence%20Timer%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22online%5C%22%7D%22%7D)
+- [Offline version](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://app/%7B%22id%22%3A%22neth.iecal.curboxtablepresence.offline%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fadcool655-droid%2FCurbox-Timer-Plugin%22%2C%22author%22%3A%22adcool655-droid%22%2C%22name%22%3A%22Table%20Timer%20Offline%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22offline%5C%22%7D%22%7D)
 Add this repository's URL. Set "Filter APKs by regular expression" to `online` or `offline`.
 To follow both, add the URL twice (Obtainium keys apps by app ID).
 
