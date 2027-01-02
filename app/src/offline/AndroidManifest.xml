@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <!-- ML Kit's libraries ask for INTERNET themselves, so it has to be removed explicitly. -->
+  <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+</manifest>
