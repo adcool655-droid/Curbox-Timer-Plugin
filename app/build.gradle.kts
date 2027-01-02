@@ -80,8 +80,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
-    // Camera + on-device pose estimation. The ML Kit pose model ships inside the APK,
-    // so detection works offline and without Google Play services.
+    // Camera, person detection and on-device face detection (models ship inside the APK).
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
@@ -90,8 +89,6 @@ dependencies {
     implementation("com.google.mlkit:face-detection:16.1.7")
     testImplementation(libs.junit)
 
-    implementation("com.google.ai.edge.litert:litert:1.4.0")
-    testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
