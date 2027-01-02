@@ -1,4 +1,4 @@
-# Table Presence Timer (Curbox unlock requirement)
+# FocusCam (Curbox unlock Method)
 
 Follows curbox-app/workout-unlock v1.0.1: same AIDL, `CurboxClient`, registration and result flow.
 
