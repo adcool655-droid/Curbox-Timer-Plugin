@@ -23,7 +23,9 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Size
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -99,6 +101,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var finish by remember(view) { mutableStateOf(false) }
     var recorded by remember(view) { mutableIntStateOf(0) }
     var screenMode by remember { mutableStateOf(store.screenMode) }
+    var screenOff by remember { mutableStateOf(store.screenOff) }
     var setGaze by remember(view) { mutableStateOf(false) }
     var info by remember { mutableStateOf("") }
     var leniency by remember { mutableFloatStateOf(store.leniency) }
@@ -122,7 +125,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var lost by remember { mutableStateOf(false) }
     val tick by rememberUpdatedState(onTick)
 
-    DisposableEffect(view, screenMode, ScreenCast.running) {
+    DisposableEffect(view, screenMode, ScreenCast.running, screenOff) {
         var disposed = false
         lastFrame = SystemClock.elapsedRealtime(); lost = false
         val exec = Executors.newSingleThreadExecutor()
@@ -135,7 +138,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         val gazeSamples = mutableListOf<FloatArray>()
         // The Curbox check screen stays tied to its activity.
         // Sharing the screen also means leaving this app, so the camera must carry on.
-        val background = if ((screenMode || ScreenCast.running) && allowSetup) AlwaysOn() else null
+        val background = if ((screenMode || screenOff || ScreenCast.running) && allowSetup) AlwaysOn() else null
         if (background != null) ContextCompat.startForegroundService(activity, Intent(activity, CameraService::class.java))
         var processed = 0L
         val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
@@ -402,6 +405,13 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
                 }
+                Row { Switch(screenOff, { screenOff = it; store.screenOff = it }); Text(" Keep timing with screen off (camera stays on)") }
+                if (Build.VERSION.SDK_INT >= 26) TextButton({
+                    val channel = studyChannel(activity)
+                    activity.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, channel))
+                }) { Text("Notification settings") }
                 Text("Start and stop sessions by gesture")
                 Row {
                     (listOf("Off") + gestureNames.map { it.second }).forEachIndexed { i, label ->
