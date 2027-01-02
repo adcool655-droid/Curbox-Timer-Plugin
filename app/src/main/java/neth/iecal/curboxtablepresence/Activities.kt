@@ -18,12 +18,31 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import neth.iecal.curboxtablepresence.curbox.Curbox
 import neth.iecal.curboxtablepresence.curbox.CurboxClient
 import neth.iecal.curboxtablepresence.curbox.CurboxState
+
+private val sage = Color(0xFF84A98C)
+private val teal = Color(0xFF52796F)
+private val slate = Color(0xFF354F52)
+private val charcoal = Color(0xFF2F3E46)
+/** Near-white with a green tint, so text stays readable on the dark colours. */
+private val mist = Color(0xFFE8F0EA)
+
+private val palette = darkColorScheme(
+    primary = sage, onPrimary = charcoal, primaryContainer = teal, onPrimaryContainer = mist,
+    secondary = sage, onSecondary = charcoal, secondaryContainer = teal, onSecondaryContainer = mist,
+    tertiary = sage, onTertiary = charcoal,
+    background = charcoal, onBackground = mist, surface = charcoal, onSurface = mist,
+    surfaceVariant = slate, onSurfaceVariant = mist, surfaceTint = sage,
+    surfaceContainerLowest = charcoal, surfaceContainerLow = slate, surfaceContainer = slate,
+    surfaceContainerHigh = slate, surfaceContainerHighest = slate,
+    outline = sage, outlineVariant = teal,
+)
 
 @Composable
 private fun isWide() = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -32,7 +51,7 @@ private fun ComponentActivity.page(content: @Composable ColumnScope.() -> Unit) 
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     // Follows the phone, unless auto-rotate is off.
     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-    setContent { MaterialTheme(darkColorScheme()) { Surface(Modifier.fillMaxSize()) {
+    setContent { MaterialTheme(palette) { Surface(Modifier.fillMaxSize()) {
         val base = Modifier.safeDrawingPadding().padding(16.dp)
         Column(if (isWide()) base else base.verticalScroll(rememberScrollState()), content = content)
     } } }
