@@ -106,7 +106,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
     var screenMode by remember { mutableStateOf(store.screenMode) }
     var screenOff by remember { mutableStateOf(store.screenOff) }
     var setGaze by remember(view) { mutableStateOf(false) }
-    var info by remember { mutableStateOf("") }
     var leniency by remember { mutableFloatStateOf(store.leniency) }
     var seen by remember(view) { mutableStateOf(Seen.UNCERTAIN) }
     var session by remember { mutableLongStateOf(0) }
@@ -262,7 +261,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                             alarmLeft = if (left > 0) (left + 999) / 1000 else 0
                             if (lostSession) { session = 0; cancelled = true }
                             gestureMissing = missing
-                            if (screenMode) info = "${if (faces.hasGaze) "Looking: ${if (looking) "yes" else "no"}" else "Eye model missing"} · App: ${app ?: "unknown"}"
                             total = store.totalMs; tick(machine.counting)
                         }
                         // With gestures on, only a running session says whether you are studying.
@@ -454,7 +452,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             else if (waitSeconds > 0 && !lost) Text("Welcome back. Timer can start in ${waitSeconds}s")
             if (gestureMissing) Text("Gesture model missing")
             if (before != null) TextButton({ before = null; alarmLeft = 0; inSession = false }) { Text("Finish session (keep time)") }
-            if (screenMode) Text(info)
         }
         // Room to scroll the last item clear of the floating buttons.
         if (allowSetup) Spacer(Modifier.height(80.dp))
