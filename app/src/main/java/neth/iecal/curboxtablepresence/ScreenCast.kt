@@ -107,22 +107,24 @@ fun StreamDialog(context: Context, store: Store, camera: @Composable () -> Unit,
             store.streaming = true; Stream.enabled = true
         }
     }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Stream") },
+    AlertDialog(onDismissRequest = onClose, title = { Text(if (Stream.available) "Stream" else "Camera") },
         confirmButton = { TextButton(onClose) { Text("Done") } },
         text = {
             Column {
                 camera()
-                listOf("Camera only", "Camera + device screen", "Device screen only").forEachIndexed { i, name ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(ScreenCast.source == i, {
-                            ScreenCast.source = i
-                            if (i == 0) context.stopService(Intent(context, ScreenCastService::class.java))
-                            else if (!ScreenCast.running) consent.launch(context.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
-                        })
-                        Text(name)
+                if (Stream.available) {
+                    listOf("Camera only", "Camera + device screen", "Device screen only").forEachIndexed { i, name ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(ScreenCast.source == i, {
+                                ScreenCast.source = i
+                                if (i == 0) context.stopService(Intent(context, ScreenCastService::class.java))
+                                else if (!ScreenCast.running) consent.launch(context.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+                            })
+                            Text(name)
+                        }
                     }
+                    if (ScreenCast.source == 1) Text("Drag on the preview to move the screen; pinch to resize.")
                 }
-                if (ScreenCast.source == 1) Text("Drag on the preview to move the screen; pinch to resize.")
             }
         })
 }
