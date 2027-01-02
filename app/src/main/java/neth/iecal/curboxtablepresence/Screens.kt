@@ -104,7 +104,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
     var mode by remember(view) { mutableStateOf(Mode.WATCH) }
     var finish by remember(view) { mutableStateOf(false) }
     var recorded by remember(view) { mutableIntStateOf(0) }
-    var screenMode by remember { mutableStateOf(store.screenMode) }
     var screenOff by remember { mutableStateOf(store.screenOff) }
     var setGaze by remember(view) { mutableStateOf(false) }
     var leniency by remember { mutableFloatStateOf(store.leniency) }
@@ -128,7 +127,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
     var lost by remember { mutableStateOf(false) }
     val tick by rememberUpdatedState(onTick)
 
-    DisposableEffect(view, screenMode, ScreenCast.running, screenOff) {
+    DisposableEffect(view, ScreenCast.running, screenOff) {
         var disposed = false
         lastFrame = SystemClock.elapsedRealtime(); lost = false
         val exec = Executors.newSingleThreadExecutor()
@@ -137,7 +136,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
         val busy = AtomicBoolean(false)
         val detector = PersonDetector(activity)
         val faces = FaceReader(activity)
-        val foreground = ForegroundApp(activity)
         val gazeSamples = mutableListOf<FloatArray>()
         // The Curbox check screen stays tied to its activity.
         // Started while visible, so a running session can keep the camera after you leave the app.
@@ -192,21 +190,19 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                         }
                         val gaze = store.gaze(view)
                         val useScreen = store.useScreen
-                        // Eyes only matter for someone who studies on this screen.
-                        val looking = if (useScreen) gaze != null && lookingAtScreen(face, gaze) else face[0] == 1f
+                        // For someone who studies on this screen, looking at it counts as studying.
+                        val onScreen = useScreen && gaze != null && lookingAtScreen(face, gaze)
                         if (!useScreen) { face[5] = 0f; face[6] = 0f }
-                        val app = if (screenMode) foreground.read() else null
-                        // On the check screen this app is in front, so only the gaze is checked.
-                        val appOk = !allowSetup || (app != null && app in store.focusApps)
                         val x = box?.let { features(gray, previous, it, face) }
                         previous = gray
                         val learned = profile
                         val s = when {
                             current != Mode.WATCH -> Seen.UNCERTAIN
                             detector.sawPhone -> Seen.ABSENT
-                            screenMode -> if (looking && appOk) Seen.PRESENT else Seen.ABSENT
+                            onScreen -> Seen.PRESENT
                             found != Seen.PRESENT -> found
-                            learned == null || x == null -> Seen.UNCERTAIN
+                            // Eye calibration alone is enough to judge, with no recording.
+                            learned == null || x == null -> if (useScreen && gaze != null) Seen.ABSENT else Seen.UNCERTAIN
                             learned.isStudying(x, leniency) -> Seen.PRESENT
                             else -> Seen.ABSENT
                         }
@@ -309,9 +305,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             val dark = !activity.getSystemService(PowerManager::class.java).isInteractive
             val running = inSession || before != null || machine.counting
             return ScreenCast.running ||
-                (running && (!dark || store.screenOff || screenMode)) ||
-                // Without gestures, screen study can only start while you are in another app.
-                (gesture == 0 && screenMode)
+                (running && (!dark || store.screenOff))
         }
         val onResume = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -367,8 +361,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             }
         })
     if (settingsOpen && allowSetup) BigPopup("Settings", onCloseSettings) {
-                Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
-                if (screenMode) ScreenStudyControls(activity, store, null)
                 if (profile != null) {
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
@@ -468,7 +460,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                 TextButton({ mode = Mode.WATCH; finish = false }) { Text("Cancel") }
             }
         } else {
-            if (!screenMode && profile == null) Text("Tap Calibration to record yourself studying")
+            if (profile == null && !(store.useScreen && store.gaze(view) != null)) Text("Tap Calibration to record yourself studying")
             else if (waitSeconds > 0 && !lost) Text("Welcome back. Timer can start in ${waitSeconds}s")
             if (gestureMissing) Text("Gesture model missing")
             if (before != null) TextButton({ before = null; alarmLeft = 0; inSession = false }) { Text("Finish session (keep time)") }
