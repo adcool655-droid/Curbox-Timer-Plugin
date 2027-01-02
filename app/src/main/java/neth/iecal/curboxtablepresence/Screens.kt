@@ -77,7 +77,8 @@ private fun grayCells(frame: Bitmap): FloatArray {
 /** Calibration and live status. onTick reports (counting now) after every frame. */
 @Composable
 fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
-                   wide: Boolean = false, header: @Composable () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
+                   wide: Boolean = false, header: @Composable () -> Unit = {},
+                   settingsOpen: Boolean = false, onCloseSettings: () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
     val store = remember { Store(activity) }
     // Restore the saved stream toggle before the camera starts.
     LaunchedEffect(Unit) {
@@ -322,7 +323,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
     // Derived, so the panel doesn't redraw on every camera frame.
     val ratio by remember(view) { derivedStateOf { frame?.let { it.width.toFloat() / it.height } ?: 0.75f } }
     var streamMenu by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     val controls: @Composable () -> Unit = {
         Row {
             TextButton({ streamMenu = true }) { Text(if (Stream.available) "Stream" else "Camera") }
@@ -348,6 +348,53 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                 if (useScreen) Button({ setGaze = true; calibrate = false }) { Text("Calibrate eyes: look around the screen edges") }
             }
         })
+    if (settingsOpen && allowSetup) BigPopup("Settings", onCloseSettings) {
+                Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
+                if (screenMode) ScreenStudyControls(activity, store, null)
+                if (profile != null) {
+                    Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
+                    Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
+                }
+                Row { Switch(screenOff, { screenOff = it; store.screenOff = it }); Text(" Keep timing with screen off (camera stays on)") }
+                if (Build.VERSION.SDK_INT >= 26) TextButton({
+                    val channel = studyChannel(activity)
+                    activity.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, channel))
+                }) { Text("Notification settings") }
+                Text("Start and stop sessions by gesture")
+                Row {
+                    (listOf("Off") + gestureNames.map { it.second }).forEachIndexed { i, label ->
+                        FilterChip(gesture == i, {
+                            gesture = i; store.gesture = i; inSession = false; before = null; alarmLeft = 0
+                        }, { Text(label) })
+                        Spacer(Modifier.width(8.dp))
+                    }
+                }
+                var away by remember { mutableStateOf(store.awayAlarm) }
+                Row { Switch(away, { away = it; store.awayAlarm = it; if (!it) { before = null; alarmLeft = 0 } }); Text(" Away alarm (cancels the session)") }
+                if (away) {
+                    var after by remember { mutableIntStateOf(store.awaySeconds) }
+                    DurationButton("Beep after being away", after) { after = it.coerceAtLeast(10); store.awaySeconds = after }
+                    var grace by remember { mutableIntStateOf(store.graceSeconds) }
+                    Text("Time to get back once it beeps: ${grace}s")
+                    Slider(grace.toFloat(), { grace = it.toInt(); store.graceSeconds = grace }, valueRange = 10f..30f, steps = 19)
+                }
+                BackupControls(activity)
+            if (Stream.available) {
+                var on by remember { mutableStateOf(store.streaming) }
+                Row { Switch(on, { on = it; Stream.enabled = it; store.streaming = it }); Text(" Stream to OBS") }
+                if (on) {
+                    var wifi by remember { mutableStateOf(store.wifiStream) }
+                    Row { Switch(wifi, { wifi = it; store.wifiStream = it; Stream.wifi = it }); Text(" Also allow Wi-Fi") }
+                    CopyRow("USB", "http://localhost:8080")
+                    if (wifi) {
+                        val ip by produceState<String?>(null) { while (true) { value = Stream.address(); delay(3000) } }
+                        ip?.let { CopyRow("Wi-Fi", "http://$it:8080/?key=${store.streamToken}") } ?: Text("Wi-Fi: not connected")
+                    }
+                }
+            }
+    }
     val preview: @Composable (Modifier) -> Unit = { modifier ->
         frame?.let { bmp ->
             // With the overlay on, show what is streamed and let fingers move it.
@@ -409,55 +456,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             if (before != null) TextButton({ before = null; alarmLeft = 0; inSession = false }) { Text("Finish session (keep time)") }
             if (screenMode) Text(info)
         }
-        if (allowSetup) TextButton({ showSettings = !showSettings }) { Text(if (showSettings) "Hide settings" else "Settings") }
-        if (showSettings && allowSetup) {
-                Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
-                if (screenMode) ScreenStudyControls(activity, store, null)
-                if (profile != null) {
-                    Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
-                    Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
-                }
-                Row { Switch(screenOff, { screenOff = it; store.screenOff = it }); Text(" Keep timing with screen off (camera stays on)") }
-                if (Build.VERSION.SDK_INT >= 26) TextButton({
-                    val channel = studyChannel(activity)
-                    activity.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
-                        .putExtra(Settings.EXTRA_CHANNEL_ID, channel))
-                }) { Text("Notification settings") }
-                Text("Start and stop sessions by gesture")
-                Row {
-                    (listOf("Off") + gestureNames.map { it.second }).forEachIndexed { i, label ->
-                        FilterChip(gesture == i, {
-                            gesture = i; store.gesture = i; inSession = false; before = null; alarmLeft = 0
-                        }, { Text(label) })
-                        Spacer(Modifier.width(8.dp))
-                    }
-                }
-                var away by remember { mutableStateOf(store.awayAlarm) }
-                Row { Switch(away, { away = it; store.awayAlarm = it; if (!it) { before = null; alarmLeft = 0 } }); Text(" Away alarm (cancels the session)") }
-                if (away) {
-                    var after by remember { mutableIntStateOf(store.awaySeconds) }
-                    DurationButton("Beep after being away", after) { after = it.coerceAtLeast(10); store.awaySeconds = after }
-                    var grace by remember { mutableIntStateOf(store.graceSeconds) }
-                    Text("Time to get back once it beeps: ${grace}s")
-                    Slider(grace.toFloat(), { grace = it.toInt(); store.graceSeconds = grace }, valueRange = 10f..30f, steps = 19)
-                }
-                BackupControls(activity)
-            if (Stream.available) {
-                var on by remember { mutableStateOf(store.streaming) }
-                Row { Switch(on, { on = it; Stream.enabled = it; store.streaming = it }); Text(" Stream to OBS") }
-                if (on) {
-                    var wifi by remember { mutableStateOf(store.wifiStream) }
-                    Row { Switch(wifi, { wifi = it; store.wifiStream = it; Stream.wifi = it }); Text(" Also allow Wi-Fi") }
-                    CopyRow("USB", "http://localhost:8080")
-                    if (wifi) {
-                        val ip by produceState<String?>(null) { while (true) { value = Stream.address(); delay(3000) } }
-                        ip?.let { CopyRow("Wi-Fi", "http://$it:8080/?key=${store.streamToken}") } ?: Text("Wi-Fi: not connected")
-                    }
-                }
-            }
-        }
-        // Room to scroll the last item clear of the floating clock button.
+        // Room to scroll the last item clear of the floating buttons.
         if (allowSetup) Spacer(Modifier.height(80.dp))
     }
     if (wide) Row(Modifier.fillMaxSize()) {
