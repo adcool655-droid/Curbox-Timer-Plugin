@@ -26,20 +26,33 @@ data class StudyTimer(val id: Long, val type: Int, val need: Int = 1500, val rew
 fun clock(m: Int) = "%02d:%02d %s".format((m / 60 + 11) % 12 + 1, m % 60, if (m < 720) "AM" else "PM")
 fun span(s: Int) = "${s / 3600}h ${s / 60 % 60}m ${s % 60}s"
 
-var Store.timers: List<StudyTimer>
-    get() {
-        // The first version saved block times as whole hours.
-        val saved = p.getString("timers_v2", null)
-        val scale = if (saved == null) 60 else 1
-        return (saved ?: p.getString("timers", "")!!).split(";").filter { it.isNotEmpty() }.map {
-            val v = it.split(",").map(String::toLong)
-            StudyTimer(v[0], v[1].toInt(), v[2].toInt(), v[3].toInt(), v[4].toInt() * scale, v[5].toInt() * scale)
-        }
+/** Group 0 is "Group 1" and keeps the keys used before groups existed. Ids are never reused. */
+var Store.extraGroups: List<Int>
+    get() = p.getString("groups", "")!!.split(",").filter { it.isNotEmpty() }.map { it.toInt() }
+    set(v) = p.edit().putString("groups", v.joinToString(",")).apply()
+fun Store.addGroup() {
+    val id = p.getInt("last_group", 0) + 1
+    p.edit().putInt("last_group", id).apply()
+    extraGroups = extraGroups + id
+}
+fun groupName(group: Int) = "Group ${group + 1}"
+
+fun Store.timers(group: Int): List<StudyTimer> {
+    // The first version saved block times as whole hours.
+    val saved = p.getString(if (group == 0) "timers_v2" else "timers_g$group", null)
+    val legacy = saved == null && group == 0
+    val scale = if (legacy) 60 else 1
+    val text = saved ?: if (legacy) p.getString("timers", "")!! else ""
+    return text.split(";").filter { it.isNotEmpty() }.map {
+        val v = it.split(",").map(String::toLong)
+        StudyTimer(v[0], v[1].toInt(), v[2].toInt(), v[3].toInt(), v[4].toInt() * scale, v[5].toInt() * scale)
     }
-    set(list) = p.edit().putString("timers_v2", list.joinToString(";") { "${it.id},${it.type},${it.need},${it.reward},${it.from},${it.to}" }).apply()
-var Store.needAll: Boolean
-    get() = p.getBoolean("need_all", true)
-    set(v) = p.edit().putBoolean("need_all", v).apply()
+}
+fun Store.saveTimers(group: Int, list: List<StudyTimer>) = p.edit().putString(if (group == 0) "timers_v2" else "timers_g$group",
+    list.joinToString(";") { "${it.id},${it.type},${it.need},${it.reward},${it.from},${it.to}" }).apply()
+private fun needAllKey(group: Int) = if (group == 0) "need_all" else "need_all_g$group"
+fun Store.needAll(group: Int) = p.getBoolean(needAllKey(group), true)
+fun Store.setNeedAll(group: Int, all: Boolean) = p.edit().putBoolean(needAllKey(group), all).apply()
 
 /** Key for the block running now, or null outside it. Blocks may cross midnight. */
 private fun StudyTimer.blockKey(): String? {
@@ -52,7 +65,7 @@ private fun StudyTimer.blockKey(): String? {
 
 fun Store.creditTimers(ms: Long) {
     val edit = p.edit()
-    for (t in timers) {
+    for (t in (listOf(0) + extraGroups).flatMap { timers(it) }) {
         if (t.type == 1) t.blockKey()?.let { edit.putLong(it, p.getLong(it, 0) + ms) }
         if (t.type == 2) {
             var earned = p.getLong("earned_${t.id}", 0) + ms
@@ -72,11 +85,11 @@ private fun Store.met(t: StudyTimer) = when (t.type) {
     else -> System.currentTimeMillis() < p.getLong("open_${t.id}", 0)
 }
 
-/** With no timers, the minutes in the Curbox requirement apply. */
-fun Store.isUnlocked(minutes: Int): Boolean {
-    val all = timers
+/** With no timers in the group, the minutes in the Curbox requirement apply. */
+fun Store.isUnlocked(minutes: Int, group: Int): Boolean {
+    val all = timers(group)
     return if (all.isEmpty()) totalMs >= minutes * 60_000L
-    else if (needAll) all.all { met(it) } else all.any { met(it) }
+    else if (needAll(group)) all.all { met(it) } else all.any { met(it) }
 }
 
 @Composable
@@ -137,11 +150,33 @@ private fun TimeButton(label: String, minutes: Int, onChange: (Int) -> Unit) {
         confirmButton = { TextButton({ onChange((pm * 12 + h) * 60 + m); open = false }) { Text("OK") } })
 }
 
+/** Every group, each with its own timers; [curbox] adds that group's requirement button. */
 @Composable
-fun TimerSetup(store: Store, onChange: () -> Unit) {
-    var list by remember { mutableStateOf(store.timers) }
+fun TimerSetup(store: Store, curbox: @Composable (group: Int, minutes: Int) -> Unit) {
+    var groups by remember { mutableStateOf(store.extraGroups) }
+    (listOf(0) + groups).forEach { group ->
+        key(group) {
+            OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Column(Modifier.padding(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(groupName(group), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        if (group != 0) TextButton({ store.saveTimers(group, emptyList()); groups = groups - group; store.extraGroups = groups }) {
+                            Text("Remove group")
+                        }
+                    }
+                    TimerGroup(store, group, curbox)
+                }
+            }
+        }
+    }
+    Button({ store.addGroup(); groups = store.extraGroups }) { Text("Add group") }
+}
+
+@Composable
+private fun TimerGroup(store: Store, group: Int, curbox: @Composable (group: Int, minutes: Int) -> Unit) {
+    var list by remember { mutableStateOf(store.timers(group)) }
     var adding by remember { mutableStateOf(false) }
-    fun save(new: List<StudyTimer>) { list = new; store.timers = new; onChange() }
+    fun save(new: List<StudyTimer>) { list = new; store.saveTimers(group, new) }
     list.forEach { t ->
         key(t.id) {
             fun put(n: StudyTimer) = save(list.map { if (it.id == n.id) n else it })
@@ -160,11 +195,11 @@ fun TimerSetup(store: Store, onChange: () -> Unit) {
         }
     }
     if (list.isNotEmpty()) {
-        var all by remember { mutableStateOf(store.needAll) }
+        var all by remember { mutableStateOf(store.needAll(group)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(all, { all = true; store.needAll = true }, { Text("AND") })
+            FilterChip(all, { all = true; store.setNeedAll(group, true) }, { Text("AND") })
             Spacer(Modifier.width(8.dp))
-            FilterChip(!all, { all = false; store.needAll = false }, { Text("OR") })
+            FilterChip(!all, { all = false; store.setNeedAll(group, false) }, { Text("OR") })
             Text(if (all) "  every timer" else "  any one timer")
         }
     }
@@ -173,4 +208,6 @@ fun TimerSetup(store: Store, onChange: () -> Unit) {
         text = { Column { timerTypes.forEachIndexed { i, name ->
             TextButton({ save(list + StudyTimer(System.currentTimeMillis(), i)); adding = false }) { Text(name) }
         } } })
+    // Curbox needs a minute count: the first timer's, within its limits.
+    curbox(group, list.firstOrNull()?.let { (it.need / 60).coerceIn(5, 480) } ?: store.targetMinutes)
 }
