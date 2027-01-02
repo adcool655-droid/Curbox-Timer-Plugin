@@ -6,10 +6,19 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
@@ -54,15 +63,26 @@ class AlwaysOn : LifecycleOwner {
     fun end() { registry.currentState = Lifecycle.State.DESTROYED }
 }
 
+/** One notification: green tick while studying, red cross while not. Also the camera service's. */
+fun studyNote(context: Context, studying: Boolean): Notification {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+        NotificationChannel("study", "Study timer", NotificationManager.IMPORTANCE_LOW))
+    val color = if (studying) Color.rgb(46, 160, 67) else Color.rgb(218, 54, 51)
+    val dot = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+    Canvas(dot).drawCircle(48f, 48f, 44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    @Suppress("DEPRECATION")
+    val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, "study") else Notification.Builder(context)
+    return builder.setSmallIcon(if (studying) android.R.drawable.checkbox_on_background else android.R.drawable.ic_delete)
+        .setLargeIcon(dot).setColor(color).setOnlyAlertOnce(true)
+        .setContentTitle(if (studying) "Studying" else "Not studying").build()
+}
+
 /** Only keeps camera access alive; the screen still does the work. */
 class CameraService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("study", "Study timer", NotificationManager.IMPORTANCE_LOW))
-        @Suppress("DEPRECATION")
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "study") else Notification.Builder(this)
-        val note = builder.setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("Study timer is using the camera").build()
+        val note = studyNote(this, false)
         if (Build.VERSION.SDK_INT >= 30) startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
         else startForeground(1, note)
         return START_NOT_STICKY
@@ -74,20 +94,32 @@ fun ScreenStudyControls(context: Context, store: Store, onSetGaze: (() -> Unit)?
     var picking by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf(store.focusApps) }
     TextButton({ context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
-    TextButton({ picking = !picking }) { Text("Focus apps (${chosen.size})") }
+    TextButton({ picking = true }) { Text("Focus apps (${chosen.size})") }
     if (picking) {
+        var query by remember { mutableStateOf("") }
         val apps = remember {
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             context.packageManager.queryIntentActivities(launcher, 0)
                 .map { it.activityInfo.packageName to it.loadLabel(context.packageManager).toString() }
                 .distinctBy { it.first }.sortedBy { it.second.lowercase() }
         }
-        apps.forEach { (id, label) ->
-            Row {
-                Checkbox(id in chosen, { chosen = if (it) chosen + id else chosen - id; store.focusApps = chosen })
-                Text(label)
-            }
-        }
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = { TextButton({ picking = false }) { Text("Done") } },
+            title = { Text("Focus apps") },
+            text = {
+                Column {
+                    OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true)
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(apps.filter { it.second.contains(query, ignoreCase = true) }, key = { it.first }) { (id, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(id in chosen, { chosen = if (it) chosen + id else chosen - id; store.focusApps = chosen })
+                                Text(label)
+                            }
+                        }
+                    }
+                }
+            })
     }
     if (onSetGaze != null) Button(onSetGaze) { Text("Calibrate eyes: look around all edges of the screen") }
 }
