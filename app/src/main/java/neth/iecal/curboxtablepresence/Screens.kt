@@ -454,14 +454,15 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             if (before != null) TextButton({ before = null; alarmLeft = 0; inSession = false }) { Text("Finish session (keep time)") }
         }
         // Room to scroll the last item clear of the floating buttons.
-        if (allowSetup) Spacer(Modifier.height(80.dp))
+        if (allowSetup && !wide) Spacer(Modifier.height(80.dp))
     }
-    if (wide) Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            stats()
-            preview(Modifier.weight(1f).fillMaxWidth())
-        }
-        Column(Modifier.weight(1f).padding(start = 16.dp).verticalScroll(rememberScrollState()), content = panel)
+    // Wide screens stack like portrait: stats, then the camera as large as fits, then the buttons.
+    if (wide) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth(0.7f)) { stats() }
+        preview(Modifier.weight(1f).fillMaxWidth())
+        // Narrow enough to stay clear of the two floating buttons.
+        Column(Modifier.fillMaxWidth(0.7f).heightIn(max = 180.dp).padding(top = 8.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally, content = panel)
     } else Column(content = panel)
 }
 
