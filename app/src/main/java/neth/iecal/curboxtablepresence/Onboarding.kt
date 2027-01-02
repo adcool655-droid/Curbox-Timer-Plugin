@@ -38,10 +38,12 @@ fun Onboarding(activity: ComponentActivity, store: Store, onDone: () -> Unit) {
                     var leniency by remember { mutableFloatStateOf(store.leniency) }
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
-                    var stream by remember { mutableStateOf(store.streaming) }
-                    Row { Switch(stream, { stream = it; store.streaming = it }); Text(" Stream to OBS") }
-                    var wifi by remember { mutableStateOf(store.wifiStream) }
-                    if (stream) Row { Switch(wifi, { wifi = it; store.wifiStream = it }); Text(" Also allow Wi-Fi") }
+                    if (Stream.available) {
+                        var stream by remember { mutableStateOf(store.streaming) }
+                        Row { Switch(stream, { stream = it; store.streaming = it }); Text(" Stream to OBS") }
+                        var wifi by remember { mutableStateOf(store.wifiStream) }
+                        if (stream) Row { Switch(wifi, { wifi = it; store.wifiStream = it }); Text(" Also allow Wi-Fi") }
+                    }
                 }
             }
         },
