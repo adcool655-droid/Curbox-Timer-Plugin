@@ -103,6 +103,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var seen by remember(view) { mutableStateOf(Seen.UNCERTAIN) }
     var session by remember { mutableLongStateOf(0) }
     var waitSeconds by remember(view) { mutableLongStateOf(0) }
+    val machine = remember { PresenceMachine() }
+    var start by remember { mutableLongStateOf(0) }
     var total by remember { mutableLongStateOf(store.totalMs) }
     var lastFrame by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lost by remember { mutableStateOf(false) }
@@ -123,8 +125,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         // Sharing the screen also means leaving this app, so the camera must carry on.
         val background = if ((screenMode || ScreenCast.running) && allowSetup) AlwaysOn() else null
         if (background != null) ContextCompat.startForegroundService(activity, Intent(activity, CameraService::class.java))
-        val machine = PresenceMachine()
-        var start = 0L
         var processed = 0L
         val samples = mutableListOf<FloatArray>()
         var recording = Mode.WATCH
@@ -136,6 +136,9 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).build()
         analysis.setAnalyzer(exec) { image ->
+            // Turning the phone upside down in landscape doesn't restart the camera.
+            @Suppress("DEPRECATION")
+            run { analysis.targetRotation = activity.windowManager.defaultDisplay.rotation }
             val now = SystemClock.elapsedRealtime()
             val detect = now - processed >= 250 && !busy.get()
             run {
