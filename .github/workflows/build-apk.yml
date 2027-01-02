@@ -37,7 +37,6 @@ jobs:
         with:
           name: table-presence-timer-apks
           path: |
-            app/build/outputs/apk/plain/debug/*.apk
             app/build/outputs/apk/stream/debug/*.apk
 
       - name: Create Release and Upload APKs (when tag v* is pushed)
@@ -45,7 +44,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            app/build/outputs/apk/plain/debug/*.apk
             app/build/outputs/apk/stream/debug/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
