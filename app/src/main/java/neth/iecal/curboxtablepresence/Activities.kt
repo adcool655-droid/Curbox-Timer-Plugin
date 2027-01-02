@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -20,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import neth.iecal.curboxtablepresence.curbox.Curbox
@@ -47,14 +50,18 @@ private val palette = darkColorScheme(
 @Composable
 private fun isWide() = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-private fun ComponentActivity.page(content: @Composable ColumnScope.() -> Unit) {
+/** [floating] is drawn over the page and doesn't scroll with it. */
+private fun ComponentActivity.page(floating: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     // Follows the phone, unless auto-rotate is off.
     val autoRotate = android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
     requestedOrientation = if (autoRotate) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR else ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     setContent { MaterialTheme(palette) { Surface(Modifier.fillMaxSize()) {
-        val base = Modifier.safeDrawingPadding().padding(16.dp)
-        Column(if (isWide()) base else base.verticalScroll(rememberScrollState()), content = content)
+        val base = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)
+        Box(Modifier.fillMaxSize()) {
+            Column(if (isWide()) base else base.verticalScroll(rememberScrollState()), content = content)
+            floating()
+        }
     } } }
 }
 
@@ -67,13 +74,13 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val store = Store(this)
         client = CurboxClient(applicationContext, lifecycleScope, { store.curboxPackage }, { store.curboxPackage = it })
-        page {
-            var onboarded by remember { mutableStateOf(store.onboarded) }
-            if (!onboarded) Onboarding(this@MainActivity, store) { onboarded = true } else {
-            var timersOpen by remember { mutableStateOf(false) }
-            PresenceScreen(this@MainActivity, wide = isWide(), extra = {
-            TextButton({ timersOpen = !timersOpen }) { Text(if (timersOpen) "Hide timer setup" else "Timer setup") }
-            if (timersOpen) {
+        var onboarded by mutableStateOf(store.onboarded)
+        var timersOpen by mutableStateOf(false)
+        page(floating = {
+            if (onboarded) FloatingActionButton({ timersOpen = true },
+                Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp),
+                containerColor = teal, contentColor = mist) { Icon(clockIcon, "Timer setup") }
+            if (onboarded && timersOpen) BigPopup("Timer setup", { timersOpen = false }) {
                 var changes by remember { mutableIntStateOf(0) }
                 TimerSetup(store) { changes++ }
                 // Curbox needs a minute count for the requirement: the first timer's, within its limits.
@@ -104,12 +111,29 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(status)
             }
-            })
-            }
+        }) {
+            if (!onboarded) Onboarding(this@MainActivity, store) { onboarded = true }
+            else PresenceScreen(this@MainActivity, wide = isWide())
         }
     }
     override fun onStart() { super.onStart(); client.start() }
     override fun onDestroy() { client.disconnect(); super.onDestroy() }
+}
+
+/** A nearly full-screen dialog with a title, a close button and scrolling content. */
+@Composable
+private fun BigPopup(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.9f), shape = MaterialTheme.shapes.extraLarge, color = charcoal) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClose) { Text("Close") }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), content = content)
+            }
+        }
+    }
 }
 
 /** Launched by Curbox. RESULT_OK only once the target is met. */
