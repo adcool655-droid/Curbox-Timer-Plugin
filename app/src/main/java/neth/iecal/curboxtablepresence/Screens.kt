@@ -102,6 +102,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var leniency by remember { mutableFloatStateOf(store.leniency) }
     var seen by remember(view) { mutableStateOf(Seen.UNCERTAIN) }
     var session by remember { mutableLongStateOf(0) }
+    var waitSeconds by remember(view) { mutableLongStateOf(0) }
     var total by remember { mutableLongStateOf(store.totalMs) }
     var lastFrame by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lost by remember { mutableStateOf(false) }
@@ -194,11 +195,12 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         }
                         val count = samples.size
                         val was = machine.counting
-                        val credit = machine.update(s, now)
+                        val credit = machine.update(s, now, found)
+                        val pause = (machine.pauseLeft(now) + 999) / 1000
                         if (machine.counting && !was) { start = System.currentTimeMillis(); session = 0 }
                         if (credit > 0) store.add(credit, start)
                         ContextCompat.getMainExecutor(activity).execute {
-                            seen = s; recorded = count; session += credit
+                            seen = s; recorded = count; session += credit; waitSeconds = pause
                             if (screenMode) info = "${if (faces.hasGaze) "Looking: ${if (looking) "yes" else "no"}" else "Eye model missing"} · App: ${app ?: "unknown"}"
                             total = store.totalMs; tick(machine.counting)
                         }
@@ -306,7 +308,9 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         } else {
             val state = when {
                 !screenMode && profile == null -> "Tap Calibration to record yourself studying"
-                lost || seen == Seen.UNCERTAIN -> "Not sure"
+                lost -> "Not sure"
+                waitSeconds > 0 -> "Welcome back. Timer can start in ${waitSeconds}s"
+                seen == Seen.UNCERTAIN -> "Not sure"
                 seen == Seen.PRESENT -> "Studying"
                 else -> "Not studying"
             }
