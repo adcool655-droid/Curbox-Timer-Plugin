@@ -29,21 +29,21 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Plain and Stream Debug APKs
-        run: ./gradlew testPlainDebugUnitTest assembleStreamDebug
+      - name: Test and build debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug
 
-      - name: Upload APKs
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: table-presence-timer-apks
           path: |
-            app/build/outputs/apk/stream/debug/*.apk
+            app/build/outputs/apk/debug/*.apk
 
       - name: Create Release and Upload APKs (when tag v* is pushed)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            app/build/outputs/apk/stream/debug/*.apk
+            app/build/outputs/apk/debug/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
