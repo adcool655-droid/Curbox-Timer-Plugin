@@ -2,6 +2,7 @@ package neth.iecal.curboxtablepresence
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.concurrent.Executors
@@ -77,6 +80,9 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
     var mode by remember(view) { mutableStateOf(Mode.WATCH) }
     var finish by remember(view) { mutableStateOf(false) }
     var recorded by remember(view) { mutableIntStateOf(0) }
+    var screenMode by remember { mutableStateOf(store.screenMode) }
+    var setGaze by remember(view) { mutableStateOf(false) }
+    var info by remember { mutableStateOf("") }
     var leniency by remember { mutableFloatStateOf(store.leniency) }
     var seen by remember(view) { mutableStateOf(Seen.UNCERTAIN) }
     var session by remember { mutableLongStateOf(0) }
@@ -85,7 +91,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
     var lost by remember { mutableStateOf(false) }
     val tick by rememberUpdatedState(onTick)
 
-    DisposableEffect(view) {
+    DisposableEffect(view, screenMode) {
         var disposed = false
         lastFrame = SystemClock.elapsedRealtime(); lost = false
         val exec = Executors.newSingleThreadExecutor()
@@ -94,6 +100,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
         val busy = AtomicBoolean(false)
         val detector = PersonDetector(activity)
         val faces = FaceReader()
+        val foreground = ForegroundApp(activity)
+        val gazeSamples = mutableListOf<FloatArray>()
+        // The Curbox check screen stays tied to its activity.
+        val background = if (screenMode && allowSetup) AlwaysOn() else null
+        if (background != null) ContextCompat.startForegroundService(activity, Intent(activity, CameraService::class.java))
         val machine = PresenceMachine()
         var start = 0L
         var processed = 0L
@@ -122,11 +133,25 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
                         if (current != recording) { recording = current; samples.clear() }
                         val (found, box) = runCatching { detector.find(bmp) }.getOrDefault(Seen.UNCERTAIN to null)
                         val gray = grayCells(bmp)
-                        val x = box?.let { features(gray, previous, it, faces.read(bmp)) }
+                        val face = faces.read(bmp)
+                        if (setGaze && face[0] == 1f) {
+                            gazeSamples.add(face)
+                            if (gazeSamples.size >= 12) {
+                                store.saveGaze(view, FloatArray(5) { i -> gazeSamples.map { it[i] }.average().toFloat() })
+                                gazeSamples.clear(); setGaze = false
+                            }
+                        }
+                        val gaze = store.gaze(view)
+                        val looking = gaze != null && lookingAtScreen(face, gaze)
+                        val app = if (screenMode) foreground.read() else null
+                        // On the check screen this app is in front, so only the gaze is checked.
+                        val appOk = !allowSetup || (app != null && app in store.focusApps)
+                        val x = box?.let { features(gray, previous, it, face) }
                         previous = gray
                         val learned = profile
                         val s = when {
                             current != Mode.WATCH -> Seen.UNCERTAIN
+                            screenMode -> if (looking && appOk) Seen.PRESENT else Seen.ABSENT
                             found != Seen.PRESENT -> found
                             learned == null || x == null -> Seen.UNCERTAIN
                             learned.isStudying(x, leniency) -> Seen.PRESENT
@@ -149,6 +174,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
                         if (credit > 0) store.add(credit, start)
                         ContextCompat.getMainExecutor(activity).execute {
                             frame = bmp; seen = s; recorded = count; session += credit
+                            if (screenMode) info = "Looking: ${if (looking) "yes" else "no"} · App: ${app ?: "unknown"}"
                             total = store.totalMs; lastFrame = now; tick(machine.counting)
                         }
                         busy.set(false)
@@ -159,12 +185,24 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
         }
         val future = ProcessCameraProvider.getInstance(activity)
         val selector = if (back) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
-        future.addListener({
-            if (!disposed) runCatching { future.get().bindToLifecycle(activity, selector, analysis) }
-                .onFailure { lost = true }
-        }, ContextCompat.getMainExecutor(activity))
+        fun bind() {
+            if (disposed) return
+            runCatching {
+                val provider = future.get()
+                if (!provider.isBound(analysis)) {
+                    provider.unbindAll() // another screen of this app may hold the camera
+                    provider.bindToLifecycle(background ?: activity, selector, analysis)
+                }
+            }.onFailure { lost = true }
+        }
+        future.addListener({ bind() }, ContextCompat.getMainExecutor(activity))
+        val onResume = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME && future.isDone) bind() }
+        activity.lifecycle.addObserver(onResume)
         onDispose {
             disposed = true
+            activity.lifecycle.removeObserver(onResume)
+            background?.end()
+            if (background != null) activity.stopService(Intent(activity, CameraService::class.java))
             if (future.isDone) future.get().unbind(analysis)
             analysis.clearAnalyzer()
             // Queued behind any running frame, so nothing is submitted after shutdown.
@@ -195,7 +233,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
             }
         } else {
             val state = when {
-                profile == null -> "Record yourself studying first"
+                !screenMode && profile == null -> "Record yourself studying first"
                 lost || seen == Seen.UNCERTAIN -> "Not sure"
                 seen == Seen.PRESENT -> "Studying"
                 else -> "Not studying"
@@ -204,6 +242,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
             Text("Session ${hms(session)}", style = MaterialTheme.typography.headlineMedium)
             Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)} of ${store.targetMinutes} min")
             if (allowSetup) {
+                Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
+                if (screenMode) {
+                    Text(if (setGaze) "Keep looking at the screen…" else info)
+                    ScreenStudyControls(activity, store) { setGaze = true }
+                }
                 Button({ mode = Mode.STUDY }) { Text(if (profile == null) "Record studying (10 min)" else "Record studying again") }
                 if (profile != null) {
                     TextButton({ mode = Mode.OTHER }) { Text("Record distractions (2 min, optional)") }
