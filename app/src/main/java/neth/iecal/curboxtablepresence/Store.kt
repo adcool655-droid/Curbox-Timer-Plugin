@@ -42,6 +42,11 @@ class Store(context: Context) {
         get() = p.getString("stream_token", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(16)
             .also { p.edit().putString("stream_token", it).apply() }
 
+    /** 0 off, else 1-based index into gestureNames. */
+    var gesture: Int
+        get() = p.getInt("gesture", 0)
+        set(v) = p.edit().putInt("gesture", v).apply()
+
     var awayAlarm: Boolean
         get() = p.getBoolean("away_alarm", false)
         set(v) = p.edit().putBoolean("away_alarm", v).apply()
