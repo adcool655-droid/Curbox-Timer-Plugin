@@ -2,6 +2,16 @@ package neth.iecal.curboxtablepresence
 
 import android.Manifest
 import android.content.Context
+import android.app.NotificationManager
+import android.content.res.Configuration
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -57,7 +67,8 @@ private fun grayCells(frame: Bitmap): FloatArray {
 /** Calibration and live status. onTick reports (counting now) after every frame. */
 @Composable
 fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab: String = "Stream",
-                   onRecord: () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
+                   onRecord: () -> Unit = {},
+                   wide: Boolean = false, header: @Composable () -> Unit = {}, extra: @Composable () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
     val store = remember { Store(activity) }
     // Restore the saved stream toggle before the camera starts.
     LaunchedEffect(Unit) {
@@ -68,7 +79,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var flip by remember { mutableStateOf(store.flip) }
     val camera = remember(back) { cameraId(activity, back) }
     // Boxes only fit the view they were drawn on. The default view keeps the old key.
-    val view = if (rotation == 0 && !flip) camera else "${camera}_${rotation}_$flip"
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val view = (if (rotation == 0 && !flip) camera else "${camera}_${rotation}_$flip") + if (landscape) "_land" else ""
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     if (!allowed) {
@@ -112,6 +124,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         val samples = mutableListOf<FloatArray>()
         var recording = Mode.WATCH
         var previous: FloatArray? = null
+        val notes = activity.getSystemService(NotificationManager::class.java)
+        var noted: Boolean? = null
         val analysis = ImageAnalysis.Builder()
             .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
                 ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
@@ -119,13 +133,15 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         analysis.setAnalyzer(exec) { image ->
             val now = SystemClock.elapsedRealtime()
             val detect = now - processed >= 250 && !busy.get()
-            if (detect || Stream.active) {
+            run {
                 val m = Matrix().apply { postRotate((image.imageInfo.rotationDegrees + rotation).toFloat())
                     if (flip) postScale(-1f, 1f)
                 }
                 val raw = image.toBitmap()
                 val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
                 Stream.offer(bmp)
+                // Preview every frame; detection stays at 4 a second on its own thread.
+                frame = bmp; lastFrame = now
                 if (detect) {
                     processed = now
                     busy.set(true)
@@ -174,9 +190,13 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         if (machine.counting && !was) { start = System.currentTimeMillis(); session = 0 }
                         if (credit > 0) store.add(credit, start)
                         ContextCompat.getMainExecutor(activity).execute {
-                            frame = bmp; seen = s; recorded = count; session += credit
+                            seen = s; recorded = count; session += credit
                             if (screenMode) info = "${if (faces.hasGaze) "Looking: ${if (looking) "yes" else "no"}" else "Eye model missing"} · App: ${app ?: "unknown"}"
-                            total = store.totalMs; lastFrame = now; tick(machine.counting)
+                            total = store.totalMs; tick(machine.counting)
+                        }
+                        if (!disposed && allowSetup && noted != machine.counting) {
+                            noted = machine.counting
+                            notes.notify(1, studyNote(activity, machine.counting))
                         }
                         busy.set(false)
                     }
@@ -197,12 +217,17 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             }.onFailure { lost = true }
         }
         future.addListener({ bind() }, ContextCompat.getMainExecutor(activity))
-        val onResume = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME && future.isDone) bind() }
+        val onResume = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && future.isDone) bind()
+            // Without screen study the camera stops in the background, so drop the notification.
+            if (event == Lifecycle.Event.ON_STOP && background == null) { notes.cancel(1); noted = null }
+        }
         activity.lifecycle.addObserver(onResume)
         onDispose {
             disposed = true
             activity.lifecycle.removeObserver(onResume)
             background?.end()
+            notes.cancel(1)
             if (background != null) activity.stopService(Intent(activity, CameraService::class.java))
             if (future.isDone) future.get().unbind(analysis)
             analysis.clearAnalyzer()
@@ -214,12 +239,17 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         while (true) { delay(1000); lost = SystemClock.elapsedRealtime() - lastFrame > 3000 }
     }
 
-    Column {
-        if (tab == "Stream") {
+    val preview: @Composable (Modifier) -> Unit = { modifier ->
+        frame?.let { bmp -> Image(bmp.asImageBitmap(), null, modifier, contentScale = ContentScale.Fit) }
+    }
+    val panel: @Composable ColumnScope.() -> Unit = {
+        header()
         if (lost) Text("Camera disconnected. Timer stopped.", color = Color.Red)
-        frame?.let { bmp ->
-            Image(bmp.asImageBitmap(), null, Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height))
+        if (!wide && tab == "Stream") {
+            val ratio = frame?.let { it.width.toFloat() / it.height } ?: 0.75f
+            preview(Modifier.fillMaxWidth().aspectRatio(ratio))
         }
+        if (tab == "Stream") {
         Row {
             TextButton({ back = !back; store.backCamera = back }) { Text(if (back) "Camera: Back" else "Camera: Front") }
             TextButton({ rotation = (rotation + 90) % 360; store.rotation = rotation }) { Text("Rotate: $rotation°") }
@@ -234,6 +264,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 TextButton({ mode = Mode.WATCH; finish = false }) { Text("Cancel") }
             }
         } else {
+            if (allowSetup && !screenMode && profile == null)
+                Button({ mode = Mode.STUDY }) { Text("Record yourself studying") }
             val state = when {
                 !screenMode && profile == null -> "Record yourself studying first"
                 lost || seen == Seen.UNCERTAIN -> "Not sure"
@@ -245,6 +277,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)} of ${store.targetMinutes} min")
             if (screenMode) Text(info)
         }
+        
         }
         if (tab == "Settings" && allowSetup) {
                 Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
@@ -264,13 +297,27 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 if (on) {
                     var wifi by remember { mutableStateOf(store.wifiStream) }
                     Row { Switch(wifi, { wifi = it; store.wifiStream = it; Stream.wifi = it }); Text(" Also allow Wi-Fi") }
-                    Text("USB: http://localhost:8080")
+                    CopyRow("USB", "http://localhost:8080")
                     if (wifi) {
                         val ip by produceState<String?>(null) { while (true) { value = Stream.address(); delay(3000) } }
-                        SelectionContainer { Text(ip?.let { "Wi-Fi: http://$it:8080/?key=${store.streamToken}" } ?: "Wi-Fi: not connected") }
+                        ip?.let { CopyRow("Wi-Fi", "http://$it:8080/?key=${store.streamToken}") } ?: Text("Wi-Fi: not connected")
                     }
                 }
             }
         }
+        extra()
+    }
+    if (wide) Row(Modifier.fillMaxSize()) {
+        preview(Modifier.weight(1f).fillMaxHeight())
+        Column(Modifier.weight(1f).padding(start = 16.dp).verticalScroll(rememberScrollState()), content = panel)
+    } else Column(content = panel)
+}
+
+@Composable
+private fun CopyRow(name: String, url: String) {
+    val clipboard = LocalClipboardManager.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SelectionContainer(Modifier.weight(1f)) { Text("$name: $url") }
+        TextButton({ clipboard.setText(AnnotatedString(url)) }) { Text("Copy") }
     }
 }
