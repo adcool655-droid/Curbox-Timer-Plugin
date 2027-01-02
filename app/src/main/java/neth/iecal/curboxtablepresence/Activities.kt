@@ -36,9 +36,14 @@ class MainActivity : ComponentActivity() {
         val store = Store(this)
         client = CurboxClient(applicationContext, lifecycleScope, { store.curboxPackage }, { store.curboxPackage = it })
         page {
-            var tab by remember { mutableStateOf("Live") }
-            Row { listOf("Live", "Summary").forEach { TextButton({ tab = it }) { Text(it) } } }
-            if (tab == "Live") PresenceScreen(this@MainActivity) else {
+            var onboarded by remember { mutableStateOf(store.onboarded) }
+            var tab by remember { mutableStateOf("Stream") }
+            if (!onboarded) Onboarding(this@MainActivity, store) { onboarded = true } else {
+            val tabs = listOf("Stream", "Setup", "Settings")
+            TabRow(tabs.indexOf(tab)) { tabs.forEach { Tab(tab == it, { tab = it }, text = { Text(it) }) } }
+            // Always composed, so the camera and timer keep running on every tab.
+            PresenceScreen(this@MainActivity, tab = tab, onRecord = { tab = "Stream" })
+            if (tab == "Setup") {
                 Text("${if (store.dailyReset) "Today" else "All time"}: ${hms(store.totalMs)}", style = MaterialTheme.typography.headlineMedium)
                 var minutes by remember { mutableIntStateOf(store.targetMinutes) }
                 Row {
@@ -71,6 +76,7 @@ class MainActivity : ComponentActivity() {
                         }) { Text("Add $minutes min requirement to Curbox") }
                 }
                 Text(status)
+            }
             }
         }
     }
