@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
             var tab by remember { mutableStateOf("Stream") }
             if (!onboarded) Onboarding(this@MainActivity, store) { onboarded = true } else {
             val tabs = listOf("Stream", "Timer Setup", "Settings")
-            val header: @Composable () -> Unit = { TabRow(tabs.indexOf(tab)) { tabs.forEach { Tab(tab == it, { tab = it }, text = { Text(it) }) } } }
+            val header: @Composable () -> Unit = { TabRow(tabs.indexOf(tab)) { tabs.forEach { Tab(tab == it, { tab = it }, text = { Text(if (it == "Stream" && !Stream.available) "Live" else it) }) } } }
             // Always composed, so the camera and timer keep running on every tab.
             PresenceScreen(this@MainActivity, tab = tab, onRecord = { tab = "Stream" }, wide = isWide(), header = header, extra = {
             if (tab == "Timer Setup") {
