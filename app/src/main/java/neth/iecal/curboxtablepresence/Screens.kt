@@ -443,6 +443,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                     Text("Time to get back once it beeps: ${grace}s")
                     Slider(grace.toFloat(), { grace = it.toInt(); store.graceSeconds = grace }, valueRange = 10f..30f, steps = 19)
                 }
+                BackupControls(activity)
             if (Stream.available) {
                 var on by remember { mutableStateOf(store.streaming) }
                 Row { Switch(on, { on = it; Stream.enabled = it; store.streaming = it }); Text(" Stream to OBS") }
