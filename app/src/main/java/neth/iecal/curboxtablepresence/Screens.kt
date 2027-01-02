@@ -145,7 +145,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         var recording = Mode.WATCH
         var previous: FloatArray? = null
         val notes = activity.getSystemService(NotificationManager::class.java)
-        var noted: Boolean? = null
+        // 0 waiting for a gesture, 1 not studying, 2 studying.
+        var noted: Int? = null
         val analysis = ImageAnalysis.Builder()
             .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
                 ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
@@ -257,9 +258,14 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                             if (screenMode) info = "${if (faces.hasGaze) "Looking: ${if (looking) "yes" else "no"}" else "Eye model missing"} · App: ${app ?: "unknown"}"
                             total = store.totalMs; tick(machine.counting)
                         }
-                        if (!disposed && allowSetup && noted != machine.counting) {
-                            noted = machine.counting
-                            notes.notify(1, studyNote(activity, machine.counting))
+                        // With gestures on, only a running session says whether you are studying.
+                        val noteState = if (idle) 0 else if (machine.counting) 2 else 1
+                        if (!disposed && allowSetup && noted != noteState) {
+                            noted = noteState
+                            if (!idle) notes.notify(1, studyNote(activity, machine.counting))
+                            // The camera service's notification can't be removed, only made neutral.
+                            else if (background != null) notes.notify(1, studyNote(activity, null))
+                            else notes.cancel(1)
                         }
                         busy.set(false)
                     }
