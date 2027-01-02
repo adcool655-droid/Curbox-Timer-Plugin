@@ -2,6 +2,8 @@ package neth.iecal.curboxtablepresence
 
 import android.Manifest
 import android.content.Context
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import android.os.PowerManager
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -361,10 +363,21 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             }
         })
     if (settingsOpen && allowSetup) BigPopup("Settings", onCloseSettings) {
-                if (profile != null) {
-                    Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
-                    Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
+                var leniencyInfo by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Leniency: ${"%.1f".format(leniency)}")
+                    IconButton({ leniencyInfo = true }) { Icon(Icons.Filled.Info, "About leniency") }
                 }
+                Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
+                if (leniencyInfo) AlertDialog(onDismissRequest = { leniencyInfo = false }, title = { Text("Leniency") },
+                    confirmButton = { TextButton({ leniencyInfo = false }) { Text("OK") } },
+                    text = {
+                        Text("How closely you must match your study recording to count as studying.\n\n" +
+                            "Higher (up to 1.6) forgives more: shifting in your seat still counts, but some distractions may too.\n\n" +
+                            "Lower (down to 0.7) is stricter: fewer distractions slip through, but real study may be missed.\n\n" +
+                            "1.0 is the normal setting. It only matters after you record studying, and it does not change " +
+                            "phone detection or eye calibration.")
+                    })
                 Row { Switch(screenOff, { screenOff = it; store.screenOff = it }); Text(" Keep timing with screen off (camera stays on)") }
                 if (Build.VERSION.SDK_INT >= 26) TextButton({
                     val channel = studyChannel(activity)
