@@ -1,5 +1,7 @@
 package neth.iecal.curboxtablepresence
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -83,7 +85,7 @@ class MainActivity : ComponentActivity() {
                 containerColor = teal, contentColor = mist) { Icon(clockIcon, "Timer setup") }
             if (onboarded) FloatingActionButton({ settingsOpen = true },
                 Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(16.dp),
-                containerColor = teal, contentColor = mist) { Icon(settingsIcon, "Settings") }
+                containerColor = teal, contentColor = mist) { Icon(Icons.Filled.Settings, "Settings") }
             if (onboarded && timersOpen) BigPopup("Timer setup", { timersOpen = false }) {
                 var changes by remember { mutableIntStateOf(0) }
                 TimerSetup(store) { changes++ }
