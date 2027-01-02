@@ -27,6 +27,9 @@ class PresenceMachine {
     /** Stops at once, for a session ended by hand. */
     fun stop() { counting = false; enter = null; leave = null }
 
+    /** Outside a session, being away leaves no wait behind. */
+    fun forgetAbsence() { goneSince = null; away = false; resumeAt = 0 }
+
     /** What is left of the wait after coming back. */
     fun pauseLeft(now: Long) = maxOf(0L, resumeAt - now)
 
