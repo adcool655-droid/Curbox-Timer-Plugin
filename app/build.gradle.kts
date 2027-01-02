@@ -87,6 +87,7 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation("com.google.ai.edge.litert:litert:1.4.0")
     implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.mediapipe:tasks-vision:0.10.26")
     testImplementation(libs.junit)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
