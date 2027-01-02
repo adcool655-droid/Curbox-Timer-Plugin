@@ -24,6 +24,9 @@ class PresenceMachine {
     private var away = false
     private var resumeAt = 0L
 
+    /** Stops at once, for a session ended by hand. */
+    fun stop() { counting = false; enter = null; leave = null }
+
     /** What is left of the wait after coming back. */
     fun pauseLeft(now: Long) = maxOf(0L, resumeAt - now)
 
@@ -70,5 +73,23 @@ class AwayAlarm {
         if (left > 0) return left
         since = null; fired = true
         return 0
+    }
+}
+
+/** True once each time a gesture is held for 1 s. The hand must drop before it counts again. */
+class GestureHold {
+    private var since: Long? = null
+    private var shown = 0L
+    private var fired = false
+
+    fun update(showing: Boolean, now: Long): Boolean {
+        // Short misses are forgiven; letting go takes longer after it has fired.
+        if (since != null && now - shown > (if (fired) 1000 else 600)) { since = null; fired = false }
+        if (!showing) return false
+        shown = now
+        val from = since ?: now.also { since = it }
+        if (fired || now - from < 1000) return false
+        fired = true
+        return true
     }
 }
