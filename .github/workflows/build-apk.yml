@@ -64,13 +64,13 @@ jobs:
           ./gradlew testOnlineDebugUnitTest testOfflineDebugUnitTest assembleRelease
           mkdir dist
           for flavor in online offline; do
-            cp app/build/outputs/apk/$flavor/release/app-$flavor-release.apk "dist/table-timer-$flavor-$VERSION_NAME.apk"
+            cp app/build/outputs/apk/$flavor/release/app-$flavor-release.apk "dist/FocusCam-$flavor-$VERSION_NAME.apk"
           done
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: table-presence-timer-apks
+          name: FocusCam-apks
           path: dist/*.apk
 
       - name: Create release (when a v* tag is pushed)
