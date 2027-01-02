@@ -9,7 +9,10 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     fun overlap(o: Box) = Box(maxOf(l, o.l), maxOf(t, o.t), minOf(r, o.r), minOf(b, o.b)).area
 }
 
-/** Hysteresis: 2 s present to start, 5 s not present to stop. update() returns ms to credit. */
+/**
+ * Hysteresis: 2 s present to start, 5 s not present to stop. update() returns ms to credit.
+ * Coming back after being out of the camera for 5 s also means a 30 s wait before it can start.
+ */
 class PresenceMachine {
     var counting = false; private set
     private var last: Long? = null
@@ -17,16 +20,33 @@ class PresenceMachine {
     private var enter: Long? = null
     private var leave: Long? = null
 
-    fun update(seen: Seen, now: Long): Long {
+    private var goneSince: Long? = null
+    private var away = false
+    private var resumeAt = 0L
+
+    /** What is left of the wait after coming back. */
+    fun pauseLeft(now: Long) = maxOf(0L, resumeAt - now)
+
+    /** [inView] is whether anyone is in the camera at all, studying or not. */
+    fun update(seen: Seen, now: Long, inView: Seen = Seen.PRESENT): Long {
         val gap = last?.let { now - it } ?: 0
-        if (gap > 2000) { counting = false; enter = null; leave = null }
+        if (gap > 2000) { counting = false; enter = null; leave = null; goneSince = null }
         val credit = if (counting && gap <= 2000 && seen != Seen.UNCERTAIN && lastSeen != Seen.UNCERTAIN) gap else 0
         last = now; lastSeen = seen
+        // UNCERTAIN (dark, or a faint detection) neither starts nor ends an absence.
+        if (inView == Seen.ABSENT) {
+            if (now - (goneSince ?: now.also { goneSince = it }) >= 5000) {
+                away = true; resumeAt = 0; counting = false; enter = null; leave = null
+            }
+        } else if (inView == Seen.PRESENT) {
+            goneSince = null
+            if (away) { away = false; resumeAt = now + 30_000 }
+        }
         if (counting) {
             if (seen == Seen.PRESENT) leave = null
             else if (now - (leave ?: now.also { leave = it }) >= 5000) { counting = false; leave = null }
         } else if (seen == Seen.PRESENT) {
-            if (now - (enter ?: now.also { enter = it }) >= 2000) { counting = true; enter = null }
+            if (now - (enter ?: now.also { enter = it }) >= 2000 && !away && now >= resumeAt) { counting = true; enter = null }
         } else enter = null
         return credit
     }
