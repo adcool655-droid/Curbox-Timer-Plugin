@@ -81,9 +81,6 @@ class Store(context: Context) {
     var useScreen: Boolean
         get() = p.getBoolean("use_screen", false)
         set(v) = p.edit().putBoolean("use_screen", v).apply()
-    var onboarded: Boolean
-        get() = p.getBoolean("onboarded", false)
-        set(v) = p.edit().putBoolean("onboarded", v).apply()
     fun gaze(view: String) = p.getString("gaze2_$view", null)?.split(",")?.map { it.toFloat() }?.toFloatArray()
     fun saveGaze(view: String, face: FloatArray) = p.edit().putString("gaze2_$view", face.joinToString(",")).apply()
     var leniency: Float
