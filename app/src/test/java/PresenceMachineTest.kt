@@ -1,3 +1,4 @@
+import neth.iecal.curboxtablepresence.AwayAlarm
 import neth.iecal.curboxtablepresence.PresenceMachine
 import neth.iecal.curboxtablepresence.Seen
 import org.junit.Assert.*
@@ -22,5 +23,15 @@ class PresenceMachineTest {
     @Test fun uncertainNeverCounts() {
         run(Seen.PRESENT, 4000); val before = total
         run(Seen.UNCERTAIN, 4000); assertEquals(before, total)
+    }
+
+    @Test fun awayAlarmBeepsThenExpiresOnce() {
+        val a = AwayAlarm()
+        var now = 0L
+        fun step(s: Seen, ms: Int): List<Long> = List(ms / 250) { a.update(s, now, 10_000, 20_000).also { now += 250 } }
+        assertTrue(step(Seen.ABSENT, 10_000).all { it == -1L })
+        assertTrue(step(Seen.ABSENT, 5_000).all { it > 0 })
+        assertEquals(listOf(-1L), step(Seen.PRESENT, 250))   // came back in time
+        assertEquals(1, step(Seen.ABSENT, 40_000).count { it == 0L })
     }
 }
