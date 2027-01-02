@@ -47,6 +47,14 @@ class Store(context: Context) {
     fun add(ms: Long, sessionStart: Long) = p.edit()
         .putLong(key, totalMs + ms).putLong("s_$sessionStart", System.currentTimeMillis()).apply()
 
+    var screenMode: Boolean
+        get() = p.getBoolean("screen_mode", false)
+        set(v) = p.edit().putBoolean("screen_mode", v).apply()
+    var focusApps: Set<String>
+        get() = p.getStringSet("focus_apps", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("focus_apps", v).apply()
+    fun gaze(view: String) = p.getString("gaze_$view", null)?.split(",")?.map { it.toFloat() }?.toFloatArray()
+    fun saveGaze(view: String, face: FloatArray) = p.edit().putString("gaze_$view", face.joinToString(",")).apply()
     var leniency: Float
         get() = p.getFloat("leniency", 1f)
         set(v) = p.edit().putFloat("leniency", v).apply()
