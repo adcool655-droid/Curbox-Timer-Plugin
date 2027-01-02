@@ -3,7 +3,19 @@
 Follows curbox-app/workout-unlock v1.0.1: same AIDL, `CurboxClient`, registration and result flow.
 
 ## Install
-`./gradlew testDebugUnitTest assembleDebug`. APK: `app/build/outputs/apk/debug/`.
+Each release has two APKs. They can be installed side by side.
+
+| APK | App ID | Internet permission | OBS / webcam streaming |
+|---|---|---|---|
+| `table-timer-online-*.apk` | `neth.iecal.curboxtablepresence` | Yes | Yes (USB and Wi-Fi) |
+| `table-timer-offline-*.apk` | `neth.iecal.curboxtablepresence.offline` | No | No |
+
+### Updates with Obtainium
+Add this repository's URL. Set "Filter APKs by regular expression" to `online` or `offline`.
+To follow both, add the URL twice (Obtainium keys apps by app ID).
+
+### Publishing an update
+Push a new tag that is higher than the last one, for example `v1.3`. The tag becomes the version name.
 
 ## Set up
 1. Fix the phone in place (portrait, front camera).
@@ -24,7 +36,7 @@ Follows curbox-app/workout-unlock v1.0.1: same AIDL, `CurboxClient`, registratio
 - 2 s of studying starts the timer; 5 s without stops it.
 - Camera images are not saved; the profile keeps very low-resolution brightness patterns and face angles.
 
-## Stream to OBS
+## Stream to OBS (online build only)
 MJPEG on port 8080, off until you switch it on. USB is the default; Wi-Fi is opt-in, needs the key in the shown URL and is not encrypted.
 1. Open the Live tab and switch on "Stream to OBS".
 2. On the computer: `adb forward tcp:8080 tcp:8080`
@@ -44,21 +56,12 @@ systemctl --user enable --now phone-webcam
 ```
 Pick "Phone Cam" in Discord. Several apps and containers can use it at once. The stream switch in the app is remembered. Open the app once after a reboot.
 
-## Stable signing (updates install over the old app)
+## Signing (needed once)
+Android installs an update over an app only if both are signed with the same key.
 ```
 keytool -genkeypair -keystore release.jks -alias tpt -keyalg RSA -keysize 2048 -validity 10000
 base64 -w0 release.jks
 ```
-Add GitHub secrets `KEYSTORE_B64` (that base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keep `release.jks` backed up, because losing it forces an uninstall. Add this step before the Gradle step:
-```
-      - name: Restore signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-        run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
-```
-The first build with the new key still needs one uninstall.
+Add the repository secrets `KEYSTORE_B64` (that base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
+Back up `release.jks` and never commit it. Losing it forces an uninstall.
+Apps installed from earlier builds used a different key, so uninstall those once.
