@@ -47,6 +47,9 @@ class Store(context: Context) {
     fun add(ms: Long, sessionStart: Long) = p.edit()
         .putLong(key, totalMs + ms).putLong("s_$sessionStart", System.currentTimeMillis()).apply()
 
+    var onboarded: Boolean
+        get() = p.getBoolean("onboarded", false)
+        set(v) = p.edit().putBoolean("onboarded", v).apply()
     var screenMode: Boolean
         get() = p.getBoolean("screen_mode", false)
         set(v) = p.edit().putBoolean("screen_mode", v).apply()
