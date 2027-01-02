@@ -56,8 +56,8 @@ class Store(context: Context) {
     var focusApps: Set<String>
         get() = p.getStringSet("focus_apps", emptySet())!!.toSet()
         set(v) = p.edit().putStringSet("focus_apps", v).apply()
-    fun gaze(view: String) = p.getString("gaze_$view", null)?.split(",")?.map { it.toFloat() }?.toFloatArray()
-    fun saveGaze(view: String, face: FloatArray) = p.edit().putString("gaze_$view", face.joinToString(",")).apply()
+    fun gaze(view: String) = p.getString("gaze2_$view", null)?.split(",")?.map { it.toFloat() }?.toFloatArray()
+    fun saveGaze(view: String, face: FloatArray) = p.edit().putString("gaze2_$view", face.joinToString(",")).apply()
     var leniency: Float
         get() = p.getFloat("leniency", 1f)
         set(v) = p.edit().putFloat("leniency", v).apply()
