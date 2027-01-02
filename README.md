@@ -7,8 +7,8 @@ Each release has two APKs. They can be installed side by side.
 
 | APK | App ID | Internet permission | OBS / webcam streaming |
 |---|---|---|---|
-| `table-timer-online-*.apk` | `neth.iecal.curboxtablepresence` | Yes | Yes (USB and Wi-Fi) |
-| `table-timer-offline-*.apk` | `neth.iecal.curboxtablepresence.offline` | No | No |
+| `FocusCam-online-*.apk` | `neth.iecal.curboxtablepresence` | Yes | Yes (USB and Wi-Fi) |
+| `FocusCam-offline-*.apk` | `neth.iecal.curboxtablepresence.offline` | No | No |
 
 ### Updates with Obtainium
 ## Add to Obtainium
@@ -48,14 +48,14 @@ Frames carry no overlays. The camera is shared with presence detection, so strea
 ## Webcam for Discord (Linux, no OBS)
 Needs `adb`, `ffmpeg` and `v4l2loopback` (on Fedora, from RPM Fusion).
 ```
-sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="Phone Cam" exclusive_caps=1
+sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="FocusCam" exclusive_caps=1
 echo v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf
-echo 'options v4l2loopback devices=1 video_nr=10 card_label="Phone Cam" exclusive_caps=1' | sudo tee /etc/modprobe.d/v4l2loopback.conf
+echo 'options v4l2loopback devices=1 video_nr=10 card_label="FocusCam" exclusive_caps=1' | sudo tee /etc/modprobe.d/v4l2loopback.conf
 install -D scripts/pc-webcam.sh ~/.local/bin/pc-webcam.sh
 install -D scripts/phone-webcam.service ~/.config/systemd/user/phone-webcam.service
 systemctl --user enable --now phone-webcam
 ```
-Pick "Phone Cam" in Discord. Several apps and containers can use it at once. The stream switch in the app is remembered. Open the app once after a reboot.
+Pick "FocusCam" in Discord. Several apps and containers can use it at once. The stream switch in the app is remembered. Open the app once after a reboot.
 
 ## Signing (needed once)
 Android installs an update over an app only if both are signed with the same key.
