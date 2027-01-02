@@ -47,6 +47,10 @@ class Store(context: Context) {
         get() = p.getInt("gesture", 0)
         set(v) = p.edit().putInt("gesture", v).apply()
 
+    var screenOff: Boolean
+        get() = p.getBoolean("screen_off", false)
+        set(v) = p.edit().putBoolean("screen_off", v).apply()
+
     var awayAlarm: Boolean
         get() = p.getBoolean("away_alarm", false)
         set(v) = p.edit().putBoolean("away_alarm", v).apply()
