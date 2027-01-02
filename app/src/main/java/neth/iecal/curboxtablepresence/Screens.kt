@@ -56,7 +56,8 @@ private fun grayCells(frame: Bitmap): FloatArray {
 
 /** Calibration and live status. onTick reports (counting now) after every frame. */
 @Composable
-fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTick: (Boolean) -> Unit = {}) {
+fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab: String = "Stream",
+                   onRecord: () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
     val store = remember { Store(activity) }
     // Restore the saved stream toggle before the camera starts.
     LaunchedEffect(Unit) {
@@ -214,6 +215,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
     }
 
     Column {
+        if (tab == "Stream") {
         if (lost) Text("Camera disconnected. Timer stopped.", color = Color.Red)
         frame?.let { bmp ->
             Image(bmp.asImageBitmap(), null, Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height))
@@ -221,8 +223,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
         Row {
             TextButton({ back = !back; store.backCamera = back }) { Text(if (back) "Camera: Back" else "Camera: Front") }
             TextButton({ rotation = (rotation + 90) % 360; store.rotation = rotation }) { Text("Rotate: $rotation°") }
+            TextButton({ flip = !flip; store.flip = flip }) { Text(if (flip) "Flip: On" else "Flip: Off") }
         }
-        Row { Switch(flip, { flip = it; store.flip = it }); Text(" Flip (mirror)") }
         if (mode != Mode.WATCH) {
             Text(if (mode == Mode.STUDY) "Study as you normally would: read, write, think, turn pages."
                 else "Now do what you do when distracted: use your phone, look around, slouch.")
@@ -241,19 +243,21 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, onTi
             Text(state, style = MaterialTheme.typography.titleLarge)
             Text("Session ${hms(session)}", style = MaterialTheme.typography.headlineMedium)
             Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)} of ${store.targetMinutes} min")
-            if (allowSetup) {
+            if (screenMode) Text(info)
+        }
+        }
+        if (tab == "Settings" && allowSetup) {
                 Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
                 if (screenMode) {
-                    Text(if (setGaze) "Keep looking at the screen…" else info)
+                    if (setGaze) Text("Keep looking at the screen…")
                     ScreenStudyControls(activity, store) { setGaze = true }
                 }
-                Button({ mode = Mode.STUDY }) { Text(if (profile == null) "Record studying (10 min)" else "Record studying again") }
+                Button({ mode = Mode.STUDY; onRecord() }) { Text(if (profile == null) "Record studying (10 min)" else "Record studying again") }
                 if (profile != null) {
-                    TextButton({ mode = Mode.OTHER }) { Text("Record distractions (2 min, optional)") }
+                    TextButton({ mode = Mode.OTHER; onRecord() }) { Text("Record distractions (2 min, optional)") }
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
                 }
-            }
             if (Stream.available) {
                 var on by remember { mutableStateOf(store.streaming) }
                 Row { Switch(on, { on = it; Stream.enabled = it; store.streaming = it }); Text(" Stream to OBS") }
