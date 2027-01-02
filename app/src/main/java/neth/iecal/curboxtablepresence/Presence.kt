@@ -51,3 +51,24 @@ class PresenceMachine {
         return credit
     }
 }
+
+/** Beeps once nobody has been in view for a while, then gives a last chance to come back. */
+class AwayAlarm {
+    private var since: Long? = null
+    private var last: Long? = null
+    private var fired = false
+
+    /** -1: quiet. Above 0: beeping, with that many ms left to get back. 0: time ran out (once). */
+    fun update(inView: Seen, now: Long, afterMs: Long, graceMs: Long): Long {
+        if (last?.let { now - it > 2000 } == true) since = null
+        last = now
+        if (inView == Seen.PRESENT) { since = null; fired = false; return -1 }
+        if (inView == Seen.ABSENT && since == null && !fired) since = now
+        val gone = since ?: return -1
+        val left = afterMs + graceMs - (now - gone)
+        if (left > graceMs) return -1
+        if (left > 0) return left
+        since = null; fired = true
+        return 0
+    }
+}
