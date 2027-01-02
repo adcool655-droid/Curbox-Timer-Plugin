@@ -1,5 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-  <!-- ML Kit declares these; the plain build stays without network access. -->
-  <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
-  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
-</manifest>
