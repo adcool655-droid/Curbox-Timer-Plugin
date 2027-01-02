@@ -347,9 +347,9 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     }
     val panel: @Composable ColumnScope.() -> Unit = {
         header()
-        if (lost) Text("Camera disconnected. Timer stopped.", color = Color.Red)
-        if (alarmLeft > 0 && !lost) Text("Come back! Session is cancelled in ${alarmLeft}s", color = Color.Red, style = MaterialTheme.typography.titleLarge)
-        if (cancelled) Text("Session cancelled: you were away too long.", color = Color.Red)
+        if (lost) Text("Camera disconnected. Timer stopped.", color = MaterialTheme.colorScheme.error)
+        if (alarmLeft > 0 && !lost) Text("Come back! Session is cancelled in ${alarmLeft}s", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleLarge)
+        if (cancelled) Text("Session cancelled: you were away too long.", color = MaterialTheme.colorScheme.error)
         if (!wide && tab == "Stream") {
             controls()
             preview(Modifier.fillMaxWidth().aspectRatio(ratio))
