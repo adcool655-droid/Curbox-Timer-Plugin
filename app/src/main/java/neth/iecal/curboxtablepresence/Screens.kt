@@ -2,6 +2,7 @@ package neth.iecal.curboxtablepresence
 
 import android.Manifest
 import android.content.Context
+import android.os.PowerManager
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
@@ -139,8 +140,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
         val foreground = ForegroundApp(activity)
         val gazeSamples = mutableListOf<FloatArray>()
         // The Curbox check screen stays tied to its activity.
-        // Sharing the screen also means leaving this app, so the camera must carry on.
-        val background = if ((screenMode || screenOff || ScreenCast.running) && allowSetup) AlwaysOn() else null
+        // Started while visible, so a running session can keep the camera after you leave the app.
+        val background = if (allowSetup) AlwaysOn() else null
         if (background != null) ContextCompat.startForegroundService(activity, Intent(activity, CameraService::class.java))
         var processed = 0L
         val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
@@ -152,6 +153,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
         val notes = activity.getSystemService(NotificationManager::class.java)
         // 0 waiting for a gesture, 1 not studying, 2 studying.
         var noted: Int? = null
+        // Filled in below, once the camera provider exists.
+        var release: () -> Unit = {}
         val analysis = ImageAnalysis.Builder()
             .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
                 ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
@@ -262,6 +265,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                             if (lostSession) { session = 0; cancelled = true }
                             gestureMissing = missing
                             total = store.totalMs; tick(machine.counting)
+                            // Stopped by gesture or cancelled while you were away: camera off too.
+                            if (idle && !ScreenCast.running && !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) release()
                         }
                         // With gestures on, only a running session says whether you are studying.
                         val noteState = if (idle) 0 else if (machine.counting) 2 else 1
@@ -291,14 +296,29 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             }.onFailure { lost = true }
         }
         future.addListener({ bind() }, ContextCompat.getMainExecutor(activity))
+        release = {
+            if (future.isDone) future.get().unbind(analysis)
+            if (background != null) activity.stopService(Intent(activity, CameraService::class.java))
+            notes.cancel(1); noted = null
+            // Any session is over; its time is kept.
+            before = null; alarmLeft = 0; inSession = false
+        }
+        /** Whether the camera should carry on now that the app is out of sight. */
+        fun keepCamera(): Boolean {
+            if (background == null) return false
+            val dark = !activity.getSystemService(PowerManager::class.java).isInteractive
+            val running = inSession || before != null || machine.counting
+            return ScreenCast.running ||
+                (running && (!dark || store.screenOff || screenMode)) ||
+                // Without gestures, screen study can only start while you are in another app.
+                (gesture == 0 && screenMode)
+        }
         val onResume = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && future.isDone) bind()
-            // Without screen study the camera stops in the background, so drop the notification.
-            if (event == Lifecycle.Event.ON_STOP && background == null) {
-                notes.cancel(1); noted = null
-                // Leaving the app finishes the session and keeps its time.
-                before = null; alarmLeft = 0; inSession = false
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (background != null) ContextCompat.startForegroundService(activity, Intent(activity, CameraService::class.java))
+                if (future.isDone) bind()
             }
+            if (event == Lifecycle.Event.ON_STOP && !keepCamera()) release()
         }
         activity.lifecycle.addObserver(onResume)
         onDispose {
