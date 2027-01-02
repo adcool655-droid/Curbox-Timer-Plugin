@@ -77,7 +77,7 @@ private fun grayCells(frame: Bitmap): FloatArray {
 /** Calibration and live status. onTick reports (counting now) after every frame. */
 @Composable
 fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
-                   wide: Boolean = false, header: @Composable () -> Unit = {}, extra: @Composable () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
+                   wide: Boolean = false, header: @Composable () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
     val store = remember { Store(activity) }
     // Restore the saved stream toggle before the camera starts.
     LaunchedEffect(Unit) {
@@ -409,7 +409,6 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
             if (before != null) TextButton({ before = null; alarmLeft = 0; inSession = false }) { Text("Finish session (keep time)") }
             if (screenMode) Text(info)
         }
-        extra()
         if (allowSetup) TextButton({ showSettings = !showSettings }) { Text(if (showSettings) "Hide settings" else "Settings") }
         if (showSettings && allowSetup) {
                 Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
@@ -458,6 +457,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                 }
             }
         }
+        // Room to scroll the last item clear of the floating clock button.
+        if (allowSetup) Spacer(Modifier.height(80.dp))
     }
     if (wide) Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
