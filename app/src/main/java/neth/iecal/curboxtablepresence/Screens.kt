@@ -253,7 +253,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var streamMenu by remember { mutableStateOf(false) }
     val controls: @Composable () -> Unit = {
         Row {
-            TextButton({ streamMenu = true }) { Text("Stream") }
+            TextButton({ streamMenu = true }) { Text(if (Stream.available) "Stream" else "Camera") }
             if (allowSetup) TextButton({ calibrate = true }) { Text("Calibration") }
         }
     }
