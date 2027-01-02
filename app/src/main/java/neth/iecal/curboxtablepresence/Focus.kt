@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 private const val CELLS = 16 * 12
-private const val SIZE = CELLS + 10
+private const val SIZE = CELLS + 12
 
 /** 192 lighting-normalised brightness cells, then box centre and size, motion, then FaceReader values. */
 fun features(gray: FloatArray, previous: FloatArray?, box: Box, face: FloatArray): FloatArray {
@@ -30,7 +30,8 @@ private fun faceGap(a: FloatArray, b: FloatArray): Float {
     var head = 0f
     for (i in f + 1..f + 3) head += (a[i] - b[i]) * (a[i] - b[i])
     // Eyes count less: lowered lids while reading can look closed.
-    return 1.5f * sqrt(head) + 0.5f * abs(a[f + 4] - b[f + 4])
+    val gaze = abs(a[f + 5] - b[f + 5]) + abs(a[f + 6] - b[f + 6])
+    return 1.5f * sqrt(head) + 0.5f * abs(a[f + 4] - b[f + 4]) + 0.5f * gaze
 }
 
 private fun nearest(x: FloatArray, set: List<FloatArray>) = set.minOfOrNull { distance(x, it) } ?: Float.MAX_VALUE
