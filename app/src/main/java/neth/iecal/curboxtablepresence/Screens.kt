@@ -19,6 +19,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.SystemClock
@@ -105,6 +107,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var waitSeconds by remember(view) { mutableLongStateOf(0) }
     val machine = remember { PresenceMachine() }
     var start by remember { mutableLongStateOf(0) }
+    val alarm = remember { AwayAlarm() }
+    // Progress from before this session. Null when nothing can be lost.
+    var before by remember { mutableStateOf<Map<String, Long>?>(null) }
+    var alarmLeft by remember { mutableLongStateOf(0) }
+    var cancelled by remember { mutableStateOf(false) }
     var total by remember { mutableLongStateOf(store.totalMs) }
     var lastFrame by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lost by remember { mutableStateOf(false) }
@@ -126,6 +133,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         val background = if ((screenMode || ScreenCast.running) && allowSetup) AlwaysOn() else null
         if (background != null) ContextCompat.startForegroundService(activity, Intent(activity, CameraService::class.java))
         var processed = 0L
+        val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
+        var lastBeep = 0L
         val samples = mutableListOf<FloatArray>()
         var recording = Mode.WATCH
         var previous: FloatArray? = null
@@ -200,10 +209,27 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         val was = machine.counting
                         val credit = machine.update(s, now, found)
                         val pause = (machine.pauseLeft(now) + 999) / 1000
-                        if (machine.counting && !was) { start = System.currentTimeMillis(); session = 0 }
-                        if (credit > 0) store.add(credit, start)
+                        if (machine.counting && !was) { start = System.currentTimeMillis(); if (before == null) session = 0 }
+                        // With the alarm on, a session lasts through short breaks until it is finished or cancelled.
+                        val alarmOn = allowSetup && store.awayAlarm
+                        if (!alarmOn) before = null
+                        if (credit > 0) {
+                            if (alarmOn && before == null) { before = store.progress(); session = 0 }
+                            cancelled = false
+                            store.add(credit, start)
+                        }
+                        val left = alarm.update(if (before != null && current == Mode.WATCH) found else Seen.PRESENT,
+                            now, store.awaySeconds * 1000L, store.graceSeconds * 1000L)
+                        if (left > 0 && now - lastBeep >= 1000) { lastBeep = now; tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 500) }
+                        var lostSession = false
+                        if (left == 0L) before?.let {
+                            store.restore(it); before = null; lostSession = true
+                            tone?.startTone(ToneGenerator.TONE_SUP_ERROR, 1500)
+                        }
                         ContextCompat.getMainExecutor(activity).execute {
                             seen = s; recorded = count; session += credit; waitSeconds = pause
+                            alarmLeft = if (left > 0) (left + 999) / 1000 else 0
+                            if (lostSession) { session = 0; cancelled = true }
                             if (screenMode) info = "${if (faces.hasGaze) "Looking: ${if (looking) "yes" else "no"}" else "Eye model missing"} · App: ${app ?: "unknown"}"
                             total = store.totalMs; tick(machine.counting)
                         }
@@ -233,7 +259,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         val onResume = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && future.isDone) bind()
             // Without screen study the camera stops in the background, so drop the notification.
-            if (event == Lifecycle.Event.ON_STOP && background == null) { notes.cancel(1); noted = null }
+            if (event == Lifecycle.Event.ON_STOP && background == null) {
+                notes.cancel(1); noted = null
+                // Leaving the app finishes the session and keeps its time.
+                before = null; alarmLeft = 0
+            }
         }
         activity.lifecycle.addObserver(onResume)
         onDispose {
@@ -245,7 +275,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             if (future.isDone) future.get().unbind(analysis)
             analysis.clearAnalyzer()
             // Queued behind any running frame, so nothing is submitted after shutdown.
-            exec.execute { detectExec.execute { detector.close(); faces.close() }; detectExec.shutdown() }; exec.shutdown()
+            exec.execute { detectExec.execute { detector.close(); faces.close(); tone?.release() }; detectExec.shutdown() }; exec.shutdown()
         }
     }
     LaunchedEffect(Unit) {
@@ -294,6 +324,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     val panel: @Composable ColumnScope.() -> Unit = {
         header()
         if (lost) Text("Camera disconnected. Timer stopped.", color = Color.Red)
+        if (alarmLeft > 0 && !lost) Text("Come back! Session is cancelled in ${alarmLeft}s", color = Color.Red, style = MaterialTheme.typography.titleLarge)
+        if (cancelled) Text("Session cancelled: you were away too long.", color = Color.Red)
         if (!wide && tab == "Stream") {
             controls()
             preview(Modifier.fillMaxWidth().aspectRatio(ratio))
@@ -319,6 +351,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             }
             Text(state, style = MaterialTheme.typography.titleLarge)
             Text("Session ${hms(session)}", style = MaterialTheme.typography.headlineMedium)
+            if (before != null) TextButton({ before = null; alarmLeft = 0 }) { Text("Finish session (keep time)") }
             Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)}")
             if (screenMode) Text(info)
         }
@@ -330,6 +363,15 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 if (profile != null) {
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
+                }
+                var away by remember { mutableStateOf(store.awayAlarm) }
+                Row { Switch(away, { away = it; store.awayAlarm = it; if (!it) { before = null; alarmLeft = 0 } }); Text(" Away alarm (cancels the session)") }
+                if (away) {
+                    var after by remember { mutableIntStateOf(store.awaySeconds) }
+                    DurationButton("Beep after being away", after) { after = it.coerceAtLeast(10); store.awaySeconds = after }
+                    var grace by remember { mutableIntStateOf(store.graceSeconds) }
+                    Text("Time to get back once it beeps: ${grace}s")
+                    Slider(grace.toFloat(), { grace = it.toInt(); store.graceSeconds = grace }, valueRange = 10f..30f, steps = 19)
                 }
             if (Stream.available) {
                 var on by remember { mutableStateOf(store.streaming) }
