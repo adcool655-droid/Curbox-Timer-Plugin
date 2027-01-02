@@ -15,21 +15,28 @@ import java.time.LocalDateTime
 val timerTypes = listOf("Reach a study target", "Study in a time block, open until it ends", "Study X, get Y unlocked")
 
 /** type indexes timerTypes; need and reward are seconds; from and to are hours. */
-data class StudyTimer(val id: Long, val type: Int, val need: Int = 1500, val reward: Int = 3600, val from: Int = 18, val to: Int = 22) {
+data class StudyTimer(val id: Long, val type: Int, val need: Int = 1500, val reward: Int = 3600, val from: Int = 18 * 60, val to: Int = 22 * 60) {
     fun describe() = when (type) {
         0 -> "Study ${span(need)} today"
-        1 -> "Study ${span(need)} between $from:00 and $to:00"
+        1 -> "Study ${span(need)} between ${clock(from)} and ${clock(to)}"
         else -> "Study ${span(need)}, unlock ${span(reward)}"
     }
 }
+/** Minutes after midnight as 12-hour time. */
+fun clock(m: Int) = "%02d:%02d %s".format((m / 60 + 11) % 12 + 1, m % 60, if (m < 720) "AM" else "PM")
 fun span(s: Int) = "${s / 3600}h ${s / 60 % 60}m ${s % 60}s"
 
 var Store.timers: List<StudyTimer>
-    get() = p.getString("timers", "")!!.split(";").filter { it.isNotEmpty() }.map {
-        val v = it.split(",").map(String::toLong)
-        StudyTimer(v[0], v[1].toInt(), v[2].toInt(), v[3].toInt(), v[4].toInt(), v[5].toInt())
+    get() {
+        // The first version saved block times as whole hours.
+        val saved = p.getString("timers_v2", null)
+        val scale = if (saved == null) 60 else 1
+        return (saved ?: p.getString("timers", "")!!).split(";").filter { it.isNotEmpty() }.map {
+            val v = it.split(",").map(String::toLong)
+            StudyTimer(v[0], v[1].toInt(), v[2].toInt(), v[3].toInt(), v[4].toInt() * scale, v[5].toInt() * scale)
+        }
     }
-    set(list) = p.edit().putString("timers", list.joinToString(";") { "${it.id},${it.type},${it.need},${it.reward},${it.from},${it.to}" }).apply()
+    set(list) = p.edit().putString("timers_v2", list.joinToString(";") { "${it.id},${it.type},${it.need},${it.reward},${it.from},${it.to}" }).apply()
 var Store.needAll: Boolean
     get() = p.getBoolean("need_all", true)
     set(v) = p.edit().putBoolean("need_all", v).apply()
@@ -37,9 +44,9 @@ var Store.needAll: Boolean
 /** Key for the block running now, or null outside it. Blocks may cross midnight. */
 private fun StudyTimer.blockKey(): String? {
     val now = LocalDateTime.now()
-    val h = now.hour
-    val inside = if (from < to) h in from until to else h >= from || h < to
-    val day = if (from >= to && h < to) now.toLocalDate().minusDays(1) else now.toLocalDate()
+    val t = now.hour * 60 + now.minute
+    val inside = if (from < to) t in from until to else t >= from || t < to
+    val day = if (from >= to && t < to) now.toLocalDate().minusDays(1) else now.toLocalDate()
     return if (inside) "block_${id}_$day" else null
 }
 
@@ -73,31 +80,34 @@ fun Store.isUnlocked(minutes: Int): Boolean {
 }
 
 @Composable
-private fun Wheel(unit: String, count: Int, value: Int, onChange: (Int) -> Unit) {
-    val state = rememberLazyListState(value)
-    LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex }.collect(onChange) }
+private fun Wheel(unit: String, labels: List<String>, onChange: (Int) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex }.collect { onChange(it.coerceAtMost(labels.size - 1)) } }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(unit)
         // Three rows high; the middle one is the choice.
         LazyColumn(Modifier.width(64.dp).height(120.dp), state, flingBehavior = rememberSnapFlingBehavior(state)) {
-            items(count + 2) { i ->
+            items(labels.size + 2) { i ->
                 Box(Modifier.height(40.dp).fillMaxWidth(), Alignment.Center) {
-                    if (i in 1..count) Text("%02d".format(i - 1),
-                        style = if (i - 1 == state.firstVisibleItemIndex) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.bodyLarge)
+                    labels.getOrNull(i - 1)?.let { Text(it,
+                        style = if (i - 1 == state.firstVisibleItemIndex) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.bodyLarge) }
                 }
             }
         }
     }
 }
 
+private fun numbers(count: Int) = List(count) { "%02d".format(it) }
+
 @Composable
-private fun Dial(title: String, seconds: Int, onDone: (Int) -> Unit, onCancel: () -> Unit) {
-    var h by remember { mutableIntStateOf(seconds / 3600) }
-    var m by remember { mutableIntStateOf(seconds / 60 % 60) }
-    var s by remember { mutableIntStateOf(seconds % 60) }
+private fun Dial(title: String, onDone: (Int) -> Unit, onCancel: () -> Unit) {
+    // Always opens at 00:00:00.
+    var h by remember { mutableIntStateOf(0) }
+    var m by remember { mutableIntStateOf(0) }
+    var s by remember { mutableIntStateOf(0) }
     AlertDialog(onDismissRequest = onCancel, title = { Text(title) },
         text = { Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-            Wheel("Hours", 24, h) { h = it }; Wheel("Min", 60, m) { m = it }; Wheel("Sec", 60, s) { s = it }
+            Wheel("Hours", numbers(24)) { h = it }; Wheel("Min", numbers(60)) { m = it }; Wheel("Sec", numbers(60)) { s = it }
         } },
         confirmButton = { TextButton({ onDone((h * 3600 + m * 60 + s).coerceAtLeast(1)) }) { Text("OK") } },
         dismissButton = { TextButton(onCancel) { Text("Cancel") } })
@@ -108,17 +118,23 @@ private fun Dial(title: String, seconds: Int, onDone: (Int) -> Unit, onCancel: (
 fun DurationButton(label: String, seconds: Int, onChange: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     TextButton({ open = true }) { Text("$label: ${span(seconds)}") }
-    if (open) Dial(label, seconds, { onChange(it); open = false }) { open = false }
+    if (open) Dial(label, { onChange(it); open = false }) { open = false }
 }
 
 @Composable
-private fun HourButton(label: String, hour: Int, onChange: (Int) -> Unit) {
+private fun TimeButton(label: String, minutes: Int, onChange: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    var picked by remember { mutableIntStateOf(hour) }
-    TextButton({ picked = hour; open = true }) { Text("$label: $hour:00") }
+    var h by remember { mutableIntStateOf(0) }
+    var m by remember { mutableIntStateOf(0) }
+    var pm by remember { mutableIntStateOf(0) }
+    TextButton({ open = true }) { Text("$label: ${clock(minutes)}") }
     if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(label) },
-        text = { Wheel("Hour", 24, hour) { picked = it } },
-        confirmButton = { TextButton({ onChange(picked); open = false }) { Text("OK") } })
+        text = { Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+            Wheel("Hour", List(12) { "%02d".format(if (it == 0) 12 else it) }) { h = it }
+            Wheel("Min", numbers(60)) { m = it }
+            Wheel("", listOf("AM", "PM")) { pm = it }
+        } },
+        confirmButton = { TextButton({ onChange((pm * 12 + h) * 60 + m); open = false }) { Text("OK") } })
 }
 
 @Composable
@@ -135,18 +151,21 @@ fun TimerSetup(store: Store, onChange: () -> Unit) {
                     DurationButton("Study", t.need) { put(t.copy(need = it)) }
                     if (t.type == 2) DurationButton("Unlock for", t.reward) { put(t.copy(reward = it)) }
                     if (t.type == 1) Row {
-                        HourButton("From", t.from) { put(t.copy(from = it)) }
-                        HourButton("To", t.to) { put(t.copy(to = it)) }
+                        TimeButton("From", t.from) { put(t.copy(from = it)) }
+                        TimeButton("To", t.to) { put(t.copy(to = it)) }
                     }
                     TextButton({ save(list - t) }) { Text("Remove") }
                 }
             }
         }
     }
-    if (list.size > 1) {
+    if (list.isNotEmpty()) {
         var all by remember { mutableStateOf(store.needAll) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(all, { all = it; store.needAll = it }); Text(if (all) " Every timer must be met" else " Any one timer is enough")
+            FilterChip(all, { all = true; store.needAll = true }, { Text("AND") })
+            Spacer(Modifier.width(8.dp))
+            FilterChip(!all, { all = false; store.needAll = false }, { Text("OR") })
+            Text(if (all) "  every timer" else "  any one timer")
         }
     }
     FilledTonalButton({ adding = true }) { Text("+") }
