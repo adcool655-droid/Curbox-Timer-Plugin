@@ -12,6 +12,9 @@ class PersonDetector(context: Context) {
     private val tflite = Interpreter(ByteBuffer.allocateDirect(model.size).order(ByteOrder.nativeOrder()).put(model))
     private val n = tflite.getOutputTensor(0).shape()[1]
 
+    /** Set by find: a phone is in view (COCO class 76). */
+    var sawPhone = false; private set
+
     fun find(frame: Bitmap): Pair<Seen, Box?> {
         val small = Bitmap.createScaledBitmap(frame, 300, 300, true)
         val px = IntArray(300 * 300).also { small.getPixels(it, 0, 300, 0, 0, 300, 300) }
@@ -29,6 +32,7 @@ class PersonDetector(context: Context) {
         val count = FloatArray(1)
         input.rewind()
         tflite.runForMultipleInputsOutputs(arrayOf(input), mapOf(0 to boxes, 1 to classes, 2 to scores, 3 to count))
+        sawPhone = (0 until count[0].toInt().coerceAtMost(n)).any { classes[0][it].toInt() == 76 && scores[0][it] >= 0.45f }
         val people = (0 until count[0].toInt().coerceAtMost(n)).filter { classes[0][it].toInt() == 0 }
             .map { i -> boxes[0][i].let { Box(it[1], it[0], it[3], it[2]) } to scores[0][i] }
         // Main person: the largest confident one.

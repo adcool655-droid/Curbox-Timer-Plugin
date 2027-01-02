@@ -31,11 +31,7 @@ fun Onboarding(activity: ComponentActivity, store: Store, onDone: () -> Unit) {
                     TextButton({ activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
                 } else {
                     var minutes by remember { mutableIntStateOf(store.targetMinutes) }
-                    Row {
-                        TextButton({ minutes = (minutes - 5).coerceAtLeast(5); store.targetMinutes = minutes }) { Text("−5") }
-                        Text("Target $minutes min")
-                        TextButton({ minutes = (minutes + 5).coerceAtMost(480); store.targetMinutes = minutes }) { Text("+5") }
-                    }
+                    DurationButton("Target", minutes * 60) { minutes = (it / 60).coerceIn(5, 480); store.targetMinutes = minutes }
                     var screen by remember { mutableStateOf(store.screenMode) }
                     Row { Switch(screen, { screen = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
                     if (screen) ScreenStudyControls(activity, store, null)

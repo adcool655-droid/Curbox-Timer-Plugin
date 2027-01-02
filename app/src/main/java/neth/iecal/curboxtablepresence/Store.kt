@@ -45,20 +45,11 @@ class Store(context: Context) {
     private val key get() = if (dailyReset) "total_${LocalDate.now()}" else "total_all"
     val totalMs get() = p.getLong(key, 0)
     fun add(ms: Long, sessionStart: Long) = p.edit()
-        .putLong(key, totalMs + ms).putLong("s_$sessionStart", System.currentTimeMillis()).apply().also { creditRules(ms) }
+        .putLong(key, totalMs + ms).putLong("s_$sessionStart", System.currentTimeMillis()).apply().also { creditTimers(ms) }
 
-    var rule: Int
-        get() = p.getInt("rule", 0)
-        set(v) = p.edit().putInt("rule", v).apply()
-    var blockStart: Int
-        get() = p.getInt("block_start", 18)
-        set(v) = p.edit().putInt("block_start", v).apply()
-    var blockEnd: Int
-        get() = p.getInt("block_end", 22)
-        set(v) = p.edit().putInt("block_end", v).apply()
-    var unlockMinutes: Int
-        get() = p.getInt("unlock_minutes", 60)
-        set(v) = p.edit().putInt("unlock_minutes", v).apply()
+    var useScreen: Boolean
+        get() = p.getBoolean("use_screen", false)
+        set(v) = p.edit().putBoolean("use_screen", v).apply()
     var onboarded: Boolean
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit().putBoolean("onboarded", v).apply()

@@ -110,8 +110,9 @@ fun ScreenStudyControls(context: Context, store: Store, onSetGaze: (() -> Unit)?
             text = {
                 Column {
                     OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true)
+                    val shown = remember(query) { apps.filter { it.second.contains(query, ignoreCase = true) } }
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        items(apps.filter { it.second.contains(query, ignoreCase = true) }, key = { it.first }) { (id, label) ->
+                        items(shown, key = { it.first }) { (id, label) ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(id in chosen, { chosen = if (it) chosen + id else chosen - id; store.focusApps = chosen })
                                 Text(label)

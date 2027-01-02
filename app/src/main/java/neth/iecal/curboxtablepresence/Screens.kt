@@ -2,6 +2,7 @@ package neth.iecal.curboxtablepresence
 
 import android.Manifest
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
 import android.app.NotificationManager
 import android.content.res.Configuration
 import androidx.compose.foundation.rememberScrollState
@@ -159,7 +160,10 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                             }
                         }
                         val gaze = store.gaze(view)
-                        val looking = gaze != null && lookingAtScreen(face, gaze)
+                        val useScreen = store.useScreen
+                        // Eyes only matter for someone who studies on this screen.
+                        val looking = if (useScreen) gaze != null && lookingAtScreen(face, gaze) else face[0] == 1f
+                        if (!useScreen) { face[5] = 0f; face[6] = 0f }
                         val app = if (screenMode) foreground.read() else null
                         // On the check screen this app is in front, so only the gaze is checked.
                         val appOk = !allowSetup || (app != null && app in store.focusApps)
@@ -168,6 +172,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         val learned = profile
                         val s = when {
                             current != Mode.WATCH -> Seen.UNCERTAIN
+                            detector.sawPhone -> Seen.ABSENT
                             screenMode -> if (looking && appOk) Seen.PRESENT else Seen.ABSENT
                             found != Seen.PRESENT -> found
                             learned == null || x == null -> Seen.UNCERTAIN
@@ -239,6 +244,31 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         while (true) { delay(1000); lost = SystemClock.elapsedRealtime() - lastFrame > 3000 }
     }
 
+    var calibrate by remember { mutableStateOf(false) }
+    // Derived, so the panel doesn't redraw on every camera frame.
+    val ratio by remember(view) { derivedStateOf { frame?.let { it.width.toFloat() / it.height } ?: 0.75f } }
+    val controls: @Composable () -> Unit = {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton({ back = !back; store.backCamera = back }) { Text(if (back) "Camera: Back" else "Camera: Front") }
+            TextButton({ rotation = (rotation + 90) % 360; store.rotation = rotation }) { Text("Rotate: $rotation°") }
+            TextButton({ flip = !flip; store.flip = flip }) { Text(if (flip) "Flip: On" else "Flip: Off") }
+            if (allowSetup) TextButton({ calibrate = true }) { Text("Calibration") }
+        }
+    }
+    if (calibrate) AlertDialog(onDismissRequest = { calibrate = false }, title = { Text("Calibration") },
+        confirmButton = { TextButton({ calibrate = false }) { Text("Close") } },
+        text = {
+            Column {
+                Button({ mode = Mode.STUDY; calibrate = false }) { Text("Record studying (10 min)") }
+                if (profile != null) TextButton({ mode = Mode.OTHER; calibrate = false }) { Text("Record distractions (2 min)") }
+                var useScreen by remember { mutableStateOf(store.useScreen) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(useScreen, { useScreen = it; store.useScreen = it })
+                    Text("Add this if you will use the screen of your camera device")
+                }
+                if (useScreen) Button({ setGaze = true; calibrate = false }) { Text("Calibrate eyes: look around the screen edges") }
+            }
+        })
     val preview: @Composable (Modifier) -> Unit = { modifier ->
         frame?.let { bmp -> Image(bmp.asImageBitmap(), null, modifier, contentScale = ContentScale.Fit) }
     }
@@ -246,15 +276,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         header()
         if (lost) Text("Camera disconnected. Timer stopped.", color = Color.Red)
         if (!wide && tab == "Stream") {
-            val ratio = frame?.let { it.width.toFloat() / it.height } ?: 0.75f
+            controls()
             preview(Modifier.fillMaxWidth().aspectRatio(ratio))
         }
         if (tab == "Stream") {
-        Row {
-            TextButton({ back = !back; store.backCamera = back }) { Text(if (back) "Camera: Back" else "Camera: Front") }
-            TextButton({ rotation = (rotation + 90) % 360; store.rotation = rotation }) { Text("Rotate: $rotation°") }
-            TextButton({ flip = !flip; store.flip = flip }) { Text(if (flip) "Flip: On" else "Flip: Off") }
-        }
+        if (setGaze) Text("Keep your head still and move only your eyes around the screen’s edges…")
         if (mode != Mode.WATCH) {
             Text(if (mode == Mode.STUDY) "Study as you normally would: read, write, think, turn pages."
                 else "Now do what you do when distracted: use your phone, look around, slouch.")
@@ -264,30 +290,23 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 TextButton({ mode = Mode.WATCH; finish = false }) { Text("Cancel") }
             }
         } else {
-            if (allowSetup && !screenMode && profile == null)
-                Button({ mode = Mode.STUDY }) { Text("Record yourself studying") }
             val state = when {
-                !screenMode && profile == null -> "Record yourself studying first"
+                !screenMode && profile == null -> "Tap Calibration to record yourself studying"
                 lost || seen == Seen.UNCERTAIN -> "Not sure"
                 seen == Seen.PRESENT -> "Studying"
                 else -> "Not studying"
             }
             Text(state, style = MaterialTheme.typography.titleLarge)
             Text("Session ${hms(session)}", style = MaterialTheme.typography.headlineMedium)
-            Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)} of ${store.targetMinutes} min")
+            Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)}")
             if (screenMode) Text(info)
         }
         
         }
         if (tab == "Settings" && allowSetup) {
                 Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
-                if (screenMode) {
-                    if (setGaze) Text("Keep your head still and move only your eyes around the screen’s edges…")
-                    ScreenStudyControls(activity, store) { setGaze = true }
-                }
-                Button({ mode = Mode.STUDY; onRecord() }) { Text(if (profile == null) "Record studying (10 min)" else "Record studying again") }
+                if (screenMode) ScreenStudyControls(activity, store, null)
                 if (profile != null) {
-                    TextButton({ mode = Mode.OTHER; onRecord() }) { Text("Record distractions (2 min, optional)") }
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
                 }
@@ -308,7 +327,10 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         extra()
     }
     if (wide) Row(Modifier.fillMaxSize()) {
-        preview(Modifier.weight(1f).fillMaxHeight())
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            controls()
+            preview(Modifier.fillMaxSize())
+        }
         Column(Modifier.weight(1f).padding(start = 16.dp).verticalScroll(rememberScrollState()), content = panel)
     } else Column(content = panel)
 }

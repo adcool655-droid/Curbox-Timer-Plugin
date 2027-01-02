@@ -54,27 +54,15 @@ class MainActivity : ComponentActivity() {
             var onboarded by remember { mutableStateOf(store.onboarded) }
             var tab by remember { mutableStateOf("Stream") }
             if (!onboarded) Onboarding(this@MainActivity, store) { onboarded = true } else {
-            val tabs = listOf("Stream", "Setup", "Settings")
+            val tabs = listOf("Stream", "Timer Setup", "Settings")
             val header: @Composable () -> Unit = { TabRow(tabs.indexOf(tab)) { tabs.forEach { Tab(tab == it, { tab = it }, text = { Text(it) }) } } }
             // Always composed, so the camera and timer keep running on every tab.
             PresenceScreen(this@MainActivity, tab = tab, onRecord = { tab = "Stream" }, wide = isWide(), header = header, extra = {
-            if (tab == "Setup") {
-                var rule by remember { mutableIntStateOf(store.rule) }
-                ruleNames.forEachIndexed { i, name ->
-                    Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(rule == i, { rule = i; store.rule = i }); Text(name) }
-                }
-                if (rule == 1) {
-                    Stepper("Block starts (hour)", store.blockStart, 1, 0..23) { store.blockStart = it }
-                    Stepper("Block ends (hour)", store.blockEnd, 1, 0..23) { store.blockEnd = it }
-                }
-                if (rule == 2) Stepper("Unlock for (min)", store.unlockMinutes, 15, 15..720) { store.unlockMinutes = it }
-                Text("${if (store.dailyReset) "Today" else "All time"}: ${hms(store.totalMs)}", style = MaterialTheme.typography.headlineMedium)
-                var minutes by remember { mutableIntStateOf(store.targetMinutes) }
-                Row {
-                    TextButton({ minutes = (minutes - 5).coerceAtLeast(5); store.targetMinutes = minutes }) { Text("−5") }
-                    Text(if (rule == 0) "Target $minutes min" else "Study (X) $minutes min")
-                    TextButton({ minutes = (minutes + 5).coerceAtMost(480); store.targetMinutes = minutes }) { Text("+5") }
-                }
+            if (tab == "Timer Setup") {
+                var changes by remember { mutableIntStateOf(0) }
+                TimerSetup(store) { changes++ }
+                // Curbox needs a minute count for the requirement: the first timer's, within its limits.
+                val minutes = remember(changes) { store.timers.firstOrNull()?.let { (it.need / 60).coerceIn(5, 480) } ?: store.targetMinutes }
                 var reset by remember { mutableStateOf(store.dailyReset) }
                 Row { Switch(reset, { reset = it; store.dailyReset = it }); Text(" Reset at midnight") }
                 var present by remember { mutableStateOf(store.requirePresent) }
@@ -126,13 +114,13 @@ class CheckPresenceActivity : ComponentActivity() {
             finish(); return
         }
         page {
-            if (store.rule != 0 && store.isUnlocked(minutes)) LaunchedEffect(Unit) {
+            if (store.timers.isNotEmpty() && store.isUnlocked(minutes)) LaunchedEffect(Unit) {
                 setResult(RESULT_OK, Intent().putExtra(Curbox.EXTRA_REQUEST_ID, request)); finish()
             }
             Text("Need $minutes min of study. You have ${hms(store.totalMs)}.")
             Text("Curbox allows 10 minutes here. If you need more, build up time in the app first.")
             PresenceScreen(this@CheckPresenceActivity, allowSetup = false, wide = isWide()) { seated ->
-                if (!answered && store.isUnlocked(minutes) && (seated || store.rule != 0 || !store.requirePresent)) {
+                if (!answered && store.isUnlocked(minutes) && (seated || store.timers.isNotEmpty() || !store.requirePresent)) {
                     answered = true
                     setResult(RESULT_OK, Intent().putExtra(Curbox.EXTRA_REQUEST_ID, request))
                     finish()
@@ -140,15 +128,5 @@ class CheckPresenceActivity : ComponentActivity() {
             }
             TextButton({ finish() }) { Text("Give up") }
         }
-    }
-}
-
-@Composable
-private fun Stepper(label: String, start: Int, step: Int, range: IntRange, save: (Int) -> Unit) {
-    var v by remember { mutableIntStateOf(start) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ v = (v - step).coerceIn(range); save(v) }) { Text("−") }
-        Text("$label: $v")
-        TextButton({ v = (v + step).coerceIn(range); save(v) }) { Text("+") }
     }
 }
