@@ -68,13 +68,11 @@ class MainActivity : ComponentActivity() {
         client = CurboxClient(applicationContext, lifecycleScope, { store.curboxPackage }, { store.curboxPackage = it })
         page {
             var onboarded by remember { mutableStateOf(store.onboarded) }
-            var tab by remember { mutableStateOf("Stream") }
             if (!onboarded) Onboarding(this@MainActivity, store) { onboarded = true } else {
-            val tabs = listOf("Stream", "Timer Setup", "Settings")
-            val header: @Composable () -> Unit = { TabRow(tabs.indexOf(tab)) { tabs.forEach { Tab(tab == it, { tab = it }, text = { Text(if (it == "Stream" && !Stream.available) "Live" else it) }) } } }
-            // Always composed, so the camera and timer keep running on every tab.
-            PresenceScreen(this@MainActivity, tab = tab, onRecord = { tab = "Stream" }, wide = isWide(), header = header, extra = {
-            if (tab == "Timer Setup") {
+            var timersOpen by remember { mutableStateOf(false) }
+            PresenceScreen(this@MainActivity, wide = isWide(), extra = {
+            TextButton({ timersOpen = !timersOpen }) { Text(if (timersOpen) "Hide timer setup" else "Timer setup") }
+            if (timersOpen) {
                 var changes by remember { mutableIntStateOf(0) }
                 TimerSetup(store) { changes++ }
                 // Curbox needs a minute count for the requirement: the first timer's, within its limits.
