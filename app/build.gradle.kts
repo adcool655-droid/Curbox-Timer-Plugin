@@ -13,19 +13,18 @@ android {
         applicationId = "neth.iecal.curboxtablepresence"
         minSdk = 24
         targetSdk = 36
-        // The release workflow passes its run number, so every release has a higher versionCode
-        // than the one before and a versionName like 1.0.42. Bump major.minor here.
-        val buildNumber = providers.environmentVariable("BUILD_NUMBER").orNull?.toInt()
-        versionCode = buildNumber ?: 1
-        versionName = "1.0" + (buildNumber?.let { ".$it" } ?: "")
+        // CI passes both. versionCode must rise with every build, or Android refuses the update.
+        // versionName follows the release tag (v1.3 -> 1.3), which is what Obtainium compares.
+        versionCode = providers.environmentVariable("BUILD_NUMBER").orNull?.toInt() ?: 1
+        versionName = providers.environmentVariable("VERSION_NAME").orNull ?: "dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The signing key comes only from the environment (GitHub Actions secrets in CI), never from
+    // files in the repo. Without it, assembleRelease builds unsigned APKs.
+    val storePath = providers.environmentVariable("SIGNING_STORE_FILE").orNull
     signingConfigs {
-        // Release signing comes only from the environment (GitHub Actions secrets in CI), never
-        // from files in the repo. Without it, assembleRelease builds an unsigned APK.
-        val storePath = providers.environmentVariable("SIGNING_STORE_FILE").orNull
         if (storePath != null) {
             create("release") {
                 storeFile = file(storePath)
@@ -35,20 +34,19 @@ android {
             }
         }
     }
-    signingConfigs {
-        create("ci") {
-            val f = System.getenv("KEYSTORE_FILE")
-            if (f != null) {
-                storeFile = file(f)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
-            }
+
+    flavorDimensions += "network"
+    productFlavors {
+        // Keeps the original application ID.
+        create("online") { dimension = "network" }
+        // No INTERNET permission and no streaming. Installs next to the online app.
+        create("offline") {
+            dimension = "network"
+            applicationIdSuffix = ".offline"
         }
     }
 
     buildTypes {
-        debug { if (System.getenv("KEYSTORE_FILE") != null) signingConfig = signingConfigs.getByName("ci") }
         release {
             signingConfig = signingConfigs.findByName("release")
             optimization {
