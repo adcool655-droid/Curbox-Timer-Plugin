@@ -26,15 +26,12 @@ import neth.iecal.curboxtablepresence.curbox.CurboxClient
 import neth.iecal.curboxtablepresence.curbox.CurboxState
 
 @Composable
-private fun isWide() = LocalConfiguration.current.let {
-    it.smallestScreenWidthDp >= 600 && it.orientation == Configuration.ORIENTATION_LANDSCAPE
-}
+private fun isWide() = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
 private fun ComponentActivity.page(content: @Composable ColumnScope.() -> Unit) {
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    // Tablets may rotate; phones stay portrait.
-    val tablet = resources.configuration.smallestScreenWidthDp >= 600
-    requestedOrientation = if (tablet) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    // Follows the phone, unless auto-rotate is off.
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     setContent { MaterialTheme(darkColorScheme()) { Surface(Modifier.fillMaxSize()) {
         val base = Modifier.safeDrawingPadding().padding(16.dp)
         Column(if (isWide()) base else base.verticalScroll(rememberScrollState()), content = content)
@@ -117,16 +114,18 @@ class CheckPresenceActivity : ComponentActivity() {
             if (store.timers.isNotEmpty() && store.isUnlocked(minutes)) LaunchedEffect(Unit) {
                 setResult(RESULT_OK, Intent().putExtra(Curbox.EXTRA_REQUEST_ID, request)); finish()
             }
-            Text("Need $minutes min of study. You have ${hms(store.totalMs)}.")
-            Text("Curbox allows 10 minutes here. If you need more, build up time in the app first.")
-            PresenceScreen(this@CheckPresenceActivity, allowSetup = false, wide = isWide()) { seated ->
+            val header: @Composable () -> Unit = {
+                Text("Need $minutes min of study. You have ${hms(store.totalMs)}.")
+                Text("Curbox allows 10 minutes here. If you need more, build up time in the app first.")
+                TextButton({ finish() }) { Text("Give up") }
+            }
+            PresenceScreen(this@CheckPresenceActivity, allowSetup = false, wide = isWide(), header = header) { seated ->
                 if (!answered && store.isUnlocked(minutes) && (seated || store.timers.isNotEmpty() || !store.requirePresent)) {
                     answered = true
                     setResult(RESULT_OK, Intent().putExtra(Curbox.EXTRA_REQUEST_ID, request))
                     finish()
                 }
             }
-            TextButton({ finish() }) { Text("Give up") }
         }
     }
 }
