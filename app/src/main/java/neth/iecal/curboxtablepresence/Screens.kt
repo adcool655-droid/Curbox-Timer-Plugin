@@ -76,7 +76,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         return
     }
     var frame by remember(view) { mutableStateOf<Bitmap?>(null) }
-    val file = remember(view) { File(activity.filesDir, "focus_face_$view.bin") }
+    val file = remember(view) { File(activity.filesDir, "focus_gaze_$view.bin") }
     var profile by remember(view) { mutableStateOf(FocusProfile.load(file)) }
     var mode by remember(view) { mutableStateOf(Mode.WATCH) }
     var finish by remember(view) { mutableStateOf(false) }
@@ -100,7 +100,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         val detectExec = Executors.newSingleThreadExecutor()
         val busy = AtomicBoolean(false)
         val detector = PersonDetector(activity)
-        val faces = FaceReader()
+        val faces = FaceReader(activity)
         val foreground = ForegroundApp(activity)
         val gazeSamples = mutableListOf<FloatArray>()
         // The Curbox check screen stays tied to its activity.
@@ -135,10 +135,10 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         val (found, box) = runCatching { detector.find(bmp) }.getOrDefault(Seen.UNCERTAIN to null)
                         val gray = grayCells(bmp)
                         val face = faces.read(bmp)
-                        if (setGaze && face[0] == 1f) {
+                        if (setGaze && faces.hasGaze && face[0] == 1f && face[4] > 0.25f) {
                             gazeSamples.add(face)
-                            if (gazeSamples.size >= 12) {
-                                store.saveGaze(view, FloatArray(5) { i -> gazeSamples.map { it[i] }.average().toFloat() })
+                            if (gazeSamples.size >= 32) {
+                                store.saveGaze(view, screenRange(gazeSamples))
                                 gazeSamples.clear(); setGaze = false
                             }
                         }
@@ -175,7 +175,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         if (credit > 0) store.add(credit, start)
                         ContextCompat.getMainExecutor(activity).execute {
                             frame = bmp; seen = s; recorded = count; session += credit
-                            if (screenMode) info = "Looking: ${if (looking) "yes" else "no"} · App: ${app ?: "unknown"}"
+                            if (screenMode) info = "${if (faces.hasGaze) "Looking: ${if (looking) "yes" else "no"}" else "Eye model missing"} · App: ${app ?: "unknown"}"
                             total = store.totalMs; lastFrame = now; tick(machine.counting)
                         }
                         busy.set(false)
@@ -249,7 +249,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         if (tab == "Settings" && allowSetup) {
                 Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
                 if (screenMode) {
-                    if (setGaze) Text("Keep looking at the screen…")
+                    if (setGaze) Text("Keep your head still and move only your eyes around the screen’s edges…")
                     ScreenStudyControls(activity, store) { setGaze = true }
                 }
                 Button({ mode = Mode.STUDY; onRecord() }) { Text(if (profile == null) "Record studying (10 min)" else "Record studying again") }
