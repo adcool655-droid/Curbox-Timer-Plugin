@@ -76,17 +76,16 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val store = Store(this)
         client = CurboxClient(applicationContext, lifecycleScope, { store.curboxPackage }, { store.curboxPackage = it })
-        var onboarded by mutableStateOf(store.onboarded)
         var timersOpen by mutableStateOf(false)
         var settingsOpen by mutableStateOf(false)
         page(floating = {
-            if (onboarded) FloatingActionButton({ timersOpen = true },
+            FloatingActionButton({ timersOpen = true },
                 Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp),
                 containerColor = teal, contentColor = mist) { Icon(clockIcon, "Timer setup") }
-            if (onboarded) FloatingActionButton({ settingsOpen = true },
+            FloatingActionButton({ settingsOpen = true },
                 Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(16.dp),
                 containerColor = teal, contentColor = mist) { Icon(Icons.Filled.Settings, "Settings") }
-            if (onboarded && timersOpen) BigPopup("Timer setup", { timersOpen = false }) {
+            if (timersOpen) BigPopup("Timer setup", { timersOpen = false }) {
                 var reset by remember { mutableStateOf(store.dailyReset) }
                 Row { Switch(reset, { reset = it; store.dailyReset = it }); Text(" Reset at midnight") }
                 var present by remember { mutableStateOf(store.requirePresent) }
@@ -117,8 +116,7 @@ class MainActivity : ComponentActivity() {
                 Text(status)
             }
         }) {
-            if (!onboarded) Onboarding(this@MainActivity, store) { onboarded = true }
-            else PresenceScreen(this@MainActivity, wide = isWide(),
+            PresenceScreen(this@MainActivity, wide = isWide(),
                 settingsOpen = settingsOpen, onCloseSettings = { settingsOpen = false })
         }
     }
