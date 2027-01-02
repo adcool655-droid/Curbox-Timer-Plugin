@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -64,27 +65,52 @@ class AlwaysOn : LifecycleOwner {
 }
 
 /** One notification: green tick while studying, red cross while not, grey while waiting (null). Also the camera service's. */
+/**
+ * Silent to start with, but at default importance so phones can show it on the lock and sleep screens.
+ * Sound, vibration and the rest can be changed in the phone's settings. Android 8+.
+ */
+fun studyChannel(context: Context): String {
+    val id = "study_status"
+    if (Build.VERSION.SDK_INT >= 26) context.getSystemService(NotificationManager::class.java).apply {
+        deleteNotificationChannel("study") // the old low-importance one
+        createNotificationChannel(NotificationChannel(id, "Study status", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            setSound(null, null)
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+    }
+    return id
+}
+
 fun studyNote(context: Context, studying: Boolean?): Notification {
-    val manager = context.getSystemService(NotificationManager::class.java)
-    if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
-        NotificationChannel("study", "Study timer", NotificationManager.IMPORTANCE_LOW))
+    val channel = studyChannel(context)
     val color = when (studying) { true -> Color.rgb(46, 160, 67); false -> Color.rgb(218, 54, 51); null -> Color.GRAY }
     val dot = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
     Canvas(dot).drawCircle(48f, 48f, 44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
     @Suppress("DEPRECATION")
-    val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, "study") else Notification.Builder(context)
+    val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, channel) else Notification.Builder(context)
     return builder.setSmallIcon(when (studying) { true -> android.R.drawable.checkbox_on_background; false -> android.R.drawable.ic_delete; null -> android.R.drawable.ic_menu_camera })
-        .setLargeIcon(dot).setColor(color).setOnlyAlertOnce(true)
+        .setLargeIcon(dot).setColor(color).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_STATUS)
         .setContentTitle(when (studying) { true -> "Studying"; false -> "Not studying"; null -> "Waiting for your gesture" }).build()
 }
 
-/** Only keeps camera access alive; the screen still does the work. */
+/** Only keeps camera access and the processor alive; the screen still does the work. */
 class CameraService : Service() {
+    private var awake: PowerManager.WakeLock? = null
+
+    override fun onDestroy() {
+        awake?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val note = studyNote(this, if (Store(this).gesture != 0) null else false)
         if (Build.VERSION.SDK_INT >= 30) startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
         else startForeground(1, note)
+        if (awake == null) awake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "focuscam:camera")
+            .apply { setReferenceCounted(false); acquire() }
         return START_NOT_STICKY
     }
 }
