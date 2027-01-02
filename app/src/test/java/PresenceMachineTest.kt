@@ -1,4 +1,5 @@
 import neth.iecal.curboxtablepresence.AwayAlarm
+import neth.iecal.curboxtablepresence.GestureHold
 import neth.iecal.curboxtablepresence.PresenceMachine
 import neth.iecal.curboxtablepresence.Seen
 import org.junit.Assert.*
@@ -33,5 +34,17 @@ class PresenceMachineTest {
         assertTrue(step(Seen.ABSENT, 5_000).all { it > 0 })
         assertEquals(listOf(-1L), step(Seen.PRESENT, 250))   // came back in time
         assertEquals(1, step(Seen.ABSENT, 40_000).count { it == 0L })
+    }
+
+    @Test fun gestureFiresOncePerHold() {
+        val g = GestureHold()
+        var now = 0L
+        fun step(showing: Boolean, ms: Int) = List(ms / 250) { g.update(showing, now).also { now += 250 } }.count { it }
+        assertEquals(0, step(true, 750))
+        assertEquals(1, step(true, 3000))    // held on: still only once
+        assertEquals(0, step(false, 500))
+        assertEquals(0, step(true, 2000))    // a short miss is not letting go
+        step(false, 2000)
+        assertEquals(1, step(true, 2000))
     }
 }
