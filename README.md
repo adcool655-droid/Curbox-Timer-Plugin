@@ -63,7 +63,7 @@ minutes in the Curbox requirement apply. Totals can reset at midnight.
 - If the camera sees nobody for 5 seconds, the timer waits 30 seconds after you return.
 - The book icon above the preview shows whether you are studying. A red, struck-through book
   means you are not.
-- **Screen study:** for studying on the same phone. It needs a focus app on screen and you facing it.
+- **Studying on this device:** tick the screen option in Calibration and calibrate your eyes; looking at the screen then counts.
 
 ### Sessions
 
