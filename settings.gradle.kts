@@ -22,6 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Cam-Timer-Unlock"
+rootProject.name = "FocusCam"
 include(":app")
- 
