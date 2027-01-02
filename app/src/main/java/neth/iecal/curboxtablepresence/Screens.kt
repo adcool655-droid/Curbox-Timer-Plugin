@@ -37,6 +37,7 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,6 +49,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -73,8 +76,7 @@ private fun grayCells(frame: Bitmap): FloatArray {
 
 /** Calibration and live status. onTick reports (counting now) after every frame. */
 @Composable
-fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab: String = "Stream",
-                   onRecord: () -> Unit = {},
+fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true,
                    wide: Boolean = false, header: @Composable () -> Unit = {}, extra: @Composable () -> Unit = {}, onTick: (Boolean) -> Unit = {}) {
     val store = remember { Store(activity) }
     // Restore the saved stream toggle before the camera starts.
@@ -235,6 +237,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         if (idle) machine.stop()
                         val was = machine.counting
                         val credit = machine.update(if (idle) Seen.ABSENT else s, now, found)
+                        if (idle) machine.forgetAbsence()
                         val pause = (machine.pauseLeft(now) + 999) / 1000
                         if (machine.counting && !was) { start = System.currentTimeMillis(); if (before == null && !gated) session = 0 }
                         // With the alarm on, a session lasts through short breaks until it is finished or cancelled.
@@ -319,6 +322,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     // Derived, so the panel doesn't redraw on every camera frame.
     val ratio by remember(view) { derivedStateOf { frame?.let { it.width.toFloat() / it.height } ?: 0.75f } }
     var streamMenu by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     val controls: @Composable () -> Unit = {
         Row {
             TextButton({ streamMenu = true }) { Text(if (Stream.available) "Stream" else "Camera") }
@@ -348,10 +352,35 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         frame?.let { bmp ->
             // With the overlay on, show what is streamed and let fingers move it.
             val shown = ScreenCast.compose(bmp)
-            val drag = if (ScreenCast.running && ScreenCast.source == 1) modifier.pointerInput(Unit) {
+            val drag = if (ScreenCast.running && ScreenCast.source == 1) Modifier.pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ -> ScreenCast.move(pan.x / size.width, pan.y / size.height, zoom) }
-            } else modifier
-            Image((if (ScreenCast.source == 1) shown else bmp).asImageBitmap(), null, drag, contentScale = ContentScale.Fit)
+            } else Modifier
+            Box(modifier, contentAlignment = Alignment.Center) {
+                // Sized to the picture itself, so the hint sits in its corner.
+                Box(Modifier.aspectRatio(ratio)) {
+                    Image((if (ScreenCast.source == 1) shown else bmp).asImageBitmap(), null, Modifier.fillMaxSize().then(drag), contentScale = ContentScale.Fit)
+                    if (allowSetup && gesture != 0 && !inSession && !gestureMissing) Icon(
+                        if (gesture == 1) thumbIcon else palmIcon,
+                        "Hold ${gestureNames.getOrNull(gesture - 1)?.second?.lowercase()} to start",
+                        Modifier.align(Alignment.TopStart).padding(8.dp).size(32.dp), tint = Color.White.copy(alpha = 0.55f))
+                }
+            }
+        }
+    }
+    // Today's total on the left, the session in the middle, the book on the right.
+    val stats: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (store.dailyReset) LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM yyyy")) else "Total",
+                    style = MaterialTheme.typography.labelMedium)
+                Text(hms(total), style = MaterialTheme.typography.titleMedium)
+            }
+            Text(hms(session), style = MaterialTheme.typography.headlineLarge)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                val studying = seen == Seen.PRESENT && !lost
+                Icon(if (studying) bookIcon else bookOffIcon, if (studying) "Studying" else "Not studying",
+                    Modifier.size(32.dp), tint = if (studying) MaterialTheme.colorScheme.primary else Color(0xFFE5484D))
+            }
         }
     }
     val panel: @Composable ColumnScope.() -> Unit = {
@@ -359,11 +388,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         if (lost) Text("Camera disconnected. Timer stopped.", color = MaterialTheme.colorScheme.error)
         if (alarmLeft > 0 && !lost) Text("Come back! Session is cancelled in ${alarmLeft}s", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleLarge)
         if (cancelled) Text("Session cancelled: you were away too long.", color = MaterialTheme.colorScheme.error)
-        if (!wide && tab == "Stream") {
-            controls()
+        if (!wide) {
+            stats()
             preview(Modifier.fillMaxWidth().aspectRatio(ratio))
         }
-        if (tab == "Stream") {
+        controls()
         if (setGaze) Text("Keep your head still and move only your eyes around the screen’s edges…")
         if (mode != Mode.WATCH) {
             Text(if (mode == Mode.STUDY) "Study as you normally would: read, write, think, turn pages."
@@ -374,31 +403,15 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 TextButton({ mode = Mode.WATCH; finish = false }) { Text("Cancel") }
             }
         } else {
-            val state = when {
-                !screenMode && profile == null -> "Tap Calibration to record yourself studying"
-                lost -> "Not sure"
-                waitSeconds > 0 -> "Welcome back. Timer can start in ${waitSeconds}s"
-                seen == Seen.UNCERTAIN -> "Not sure"
-                seen == Seen.PRESENT -> "Studying"
-                else -> "Not studying"
-            }
-            Text(state, style = MaterialTheme.typography.titleLarge)
-            Text("Session ${hms(session)}", style = MaterialTheme.typography.headlineMedium)
-            if (allowSetup && gesture != 0) {
-                val name = gestureNames.getOrNull(gesture - 1)?.second?.lowercase()
-                Text(when {
-                    gestureMissing -> "Gesture model missing"
-                    inSession -> "Session running. Hold $name to stop."
-                    else -> "Hold $name to start a session."
-                })
-            }
+            if (!screenMode && profile == null) Text("Tap Calibration to record yourself studying")
+            else if (waitSeconds > 0 && !lost) Text("Welcome back. Timer can start in ${waitSeconds}s")
+            if (gestureMissing) Text("Gesture model missing")
             if (before != null) TextButton({ before = null; alarmLeft = 0; inSession = false }) { Text("Finish session (keep time)") }
-            Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)}")
             if (screenMode) Text(info)
         }
-        
-        }
-        if (tab == "Settings" && allowSetup) {
+        extra()
+        if (allowSetup) TextButton({ showSettings = !showSettings }) { Text(if (showSettings) "Hide settings" else "Settings") }
+        if (showSettings && allowSetup) {
                 Row { Switch(screenMode, { screenMode = it; store.screenMode = it }); Text(" Screen study (focus apps only)") }
                 if (screenMode) ScreenStudyControls(activity, store, null)
                 if (profile != null) {
@@ -444,12 +457,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 }
             }
         }
-        extra()
     }
     if (wide) Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            controls()
-            preview(Modifier.fillMaxSize())
+            stats()
+            preview(Modifier.weight(1f).fillMaxWidth())
         }
         Column(Modifier.weight(1f).padding(start = 16.dp).verticalScroll(rememberScrollState()), content = panel)
     } else Column(content = panel)
