@@ -112,6 +112,11 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var before by remember { mutableStateOf<Map<String, Long>?>(null) }
     var alarmLeft by remember { mutableLongStateOf(0) }
     var cancelled by remember { mutableStateOf(false) }
+    var gesture by remember { mutableIntStateOf(store.gesture) }
+    // With gestures on, time only counts between the start and stop gestures.
+    var inSession by remember { mutableStateOf(false) }
+    var gestureMissing by remember { mutableStateOf(false) }
+    val hold = remember { GestureHold() }
     var total by remember { mutableLongStateOf(store.totalMs) }
     var lastFrame by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lost by remember { mutableStateOf(false) }
@@ -135,6 +140,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         var processed = 0L
         val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
         var lastBeep = 0L
+        var gestures: GestureReader? = null
         val samples = mutableListOf<FloatArray>()
         var recording = Mode.WATCH
         var previous: FloatArray? = null
@@ -206,15 +212,32 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                             }
                         }
                         val count = samples.size
+                        // The Curbox check screen counts without gestures.
+                        val wanted = if (allowSetup) gestureNames.getOrNull(store.gesture - 1)?.first else null
+                        val reader = if (wanted != null) gestures ?: GestureReader(activity).also { gestures = it } else null
+                        // Without the model nothing could ever start, so don't wait for a gesture.
+                        val gated = reader?.available == true
+                        val missing = reader != null && !gated
+                        if (!gated) inSession = false
+                        if (gated && current == Mode.WATCH && hold.update(reader!!.shows(bmp, wanted!!), now)) {
+                            inSession = !inSession
+                            machine.stop()
+                            // Either way the last session is over and its time is kept.
+                            before = null
+                            if (inSession) { cancelled = false; ContextCompat.getMainExecutor(activity).execute { session = 0 } }
+                            tone?.startTone(if (inSession) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_NACK, 500)
+                        }
+                        val idle = gated && !inSession
+                        if (idle) machine.stop()
                         val was = machine.counting
-                        val credit = machine.update(s, now, found)
+                        val credit = machine.update(if (idle) Seen.ABSENT else s, now, found)
                         val pause = (machine.pauseLeft(now) + 999) / 1000
-                        if (machine.counting && !was) { start = System.currentTimeMillis(); if (before == null) session = 0 }
+                        if (machine.counting && !was) { start = System.currentTimeMillis(); if (before == null && !gated) session = 0 }
                         // With the alarm on, a session lasts through short breaks until it is finished or cancelled.
                         val alarmOn = allowSetup && store.awayAlarm
                         if (!alarmOn) before = null
                         if (credit > 0) {
-                            if (alarmOn && before == null) { before = store.progress(); session = 0 }
+                            if (alarmOn && before == null) { before = store.progress(); if (!gated) session = 0 }
                             cancelled = false
                             store.add(credit, start)
                         }
@@ -223,13 +246,14 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                         if (left > 0 && now - lastBeep >= 1000) { lastBeep = now; tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 500) }
                         var lostSession = false
                         if (left == 0L) before?.let {
-                            store.restore(it); before = null; lostSession = true
+                            store.restore(it); before = null; lostSession = true; inSession = false
                             tone?.startTone(ToneGenerator.TONE_SUP_ERROR, 1500)
                         }
                         ContextCompat.getMainExecutor(activity).execute {
                             seen = s; recorded = count; session += credit; waitSeconds = pause
                             alarmLeft = if (left > 0) (left + 999) / 1000 else 0
                             if (lostSession) { session = 0; cancelled = true }
+                            gestureMissing = missing
                             if (screenMode) info = "${if (faces.hasGaze) "Looking: ${if (looking) "yes" else "no"}" else "Eye model missing"} · App: ${app ?: "unknown"}"
                             total = store.totalMs; tick(machine.counting)
                         }
@@ -262,7 +286,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             if (event == Lifecycle.Event.ON_STOP && background == null) {
                 notes.cancel(1); noted = null
                 // Leaving the app finishes the session and keeps its time.
-                before = null; alarmLeft = 0
+                before = null; alarmLeft = 0; inSession = false
             }
         }
         activity.lifecycle.addObserver(onResume)
@@ -275,7 +299,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             if (future.isDone) future.get().unbind(analysis)
             analysis.clearAnalyzer()
             // Queued behind any running frame, so nothing is submitted after shutdown.
-            exec.execute { detectExec.execute { detector.close(); faces.close(); tone?.release() }; detectExec.shutdown() }; exec.shutdown()
+            exec.execute { detectExec.execute { detector.close(); faces.close(); gestures?.close(); tone?.release() }; detectExec.shutdown() }; exec.shutdown()
         }
     }
     LaunchedEffect(Unit) {
@@ -351,7 +375,15 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             }
             Text(state, style = MaterialTheme.typography.titleLarge)
             Text("Session ${hms(session)}", style = MaterialTheme.typography.headlineMedium)
-            if (before != null) TextButton({ before = null; alarmLeft = 0 }) { Text("Finish session (keep time)") }
+            if (allowSetup && gesture != 0) {
+                val name = gestureNames.getOrNull(gesture - 1)?.second?.lowercase()
+                Text(when {
+                    gestureMissing -> "Gesture model missing"
+                    inSession -> "Session running. Hold $name to stop."
+                    else -> "Hold $name to start a session."
+                })
+            }
+            if (before != null) TextButton({ before = null; alarmLeft = 0; inSession = false }) { Text("Finish session (keep time)") }
             Text("${if (store.dailyReset) "Today" else "Total"} ${hms(total)}")
             if (screenMode) Text(info)
         }
@@ -363,6 +395,15 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 if (profile != null) {
                     Text("Leniency (higher forgives more): ${"%.1f".format(leniency)}")
                     Slider(leniency, { leniency = it; store.leniency = it }, valueRange = 0.7f..1.6f)
+                }
+                Text("Start and stop sessions by gesture")
+                Row {
+                    (listOf("Off") + gestureNames.map { it.second }).forEachIndexed { i, label ->
+                        FilterChip(gesture == i, {
+                            gesture = i; store.gesture = i; inSession = false; before = null; alarmLeft = 0
+                        }, { Text(label) })
+                        Spacer(Modifier.width(8.dp))
+                    }
                 }
                 var away by remember { mutableStateOf(store.awayAlarm) }
                 Row { Switch(away, { away = it; store.awayAlarm = it; if (!it) { before = null; alarmLeft = 0 } }); Text(" Away alarm (cancels the session)") }
