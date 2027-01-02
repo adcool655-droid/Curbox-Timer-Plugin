@@ -1,53 +1,110 @@
-# FocusCam (Curbox unlock Method)
+# FocusCam
 
-Follows curbox-app/workout-unlock v1.0.1: same AIDL, `CurboxClient`, registration and result flow.
+An unlock requirement for [Curbox](https://github.com/nethical6/curbox): before Curbox opens a
+blocked app, you have to put in real study time at your table. The phone's camera watches whether
+you are there and studying, and only then tells Curbox to unlock.
 
-## Install
-Each release has two APKs. They can be installed side by side.
+Studying is checked on the phone. There is no account, and camera images are not saved.
 
-| APK | App ID | Internet permission | OBS / webcam streaming |
-|---|---|---|---|
-| `FocusCam-online-*.apk` | `neth.iecal.curboxtablepresence` | Yes | Yes (USB and Wi-Fi) |
-| `FocusCam-offline-*.apk` | `neth.iecal.curboxtablepresence.offline` | No | No |
+## How it works
 
-### Updates with Obtainium
-## Add to Obtainium
-Add this repository's URL. Set "Filter APKs by regular expression" to `online` or `offline`.
-To follow both, add the URL twice (Obtainium keys apps by app ID).
+1. You record yourself studying once, so the app learns what that looks like.
+2. You set a study target, and the app adds it to Curbox as a requirement called "FocusCam: 25 min".
+3. In Curbox, you pick that requirement for a blocker group.
+4. You study with the phone watching. The timer runs only while you are studying.
+5. When you open a blocked app, Curbox sends you here. If you have met the target, it unlocks.
 
-### Publishing an update
-Push a new tag that is higher than the last one, for example `v1.3`. The tag becomes the version name.
+## Download
 
-## Set up
-1. Fix the phone in place (portrait, front camera).
-2. Live tab: allow the camera and record yourself studying (10 min). For studying on the phone, turn on Screen study instead.
-3. Summary tab: allow Curbox access, set the target, add the requirement.
-4. In Curbox: blocker group → Warning Screen Configuration → Require effort to unlock → Require another app.
-5. Don't put this app in a blocker.
+Get the APK from the [latest release](https://github.com/adcool655-droid/FocusCam/releases/latest).
+There are two versions, and they can be installed side by side.
 
-## Config keys (this app's own storage; Curbox stores none)
-| Key | Default | Meaning |
-|---|---|---|
-| `target_minutes` | 25 | Used for the next requirement you add (ID `tp1.m<minutes>`) |
-| `daily_reset` | true | Total restarts at local midnight |
-| `require_present` | true | Must be seated at the moment of unlock |
+| APK | Internet permission | OBS and webcam streaming | App ID |
+| --- | --- | --- | --- |
+| `FocusCam-online-*.apk` | Yes | Yes (USB and Wi-Fi) | `neth.iecal.curboxtablepresence` |
+| `FocusCam-offline-*.apk` | No | No | `neth.iecal.curboxtablepresence.offline` |
 
-## Behaviour
-- Book study compares you with your own recording. Screen study needs a focus app on screen and you facing it.
-- 2 s of studying starts the timer; 5 s without stops it.
-- Camera images are not saved; the profile keeps very low-resolution brightness patterns and face angles.
+**Obtainium:** add `https://github.com/adcool655-droid/FocusCam` and set "Filter APKs by regular
+expression" to `online` or `offline`.
 
-## Stream to OBS (online build only)
-MJPEG on port 8080, off until you switch it on. USB is the default; Wi-Fi is opt-in, needs the key in the shown URL and is not encrypted.
-1. Open the Live tab and switch on "Stream to OBS".
-2. On the computer: `adb forward tcp:8080 tcp:8080`
-3. OBS: add a **Browser** source with URL `http://localhost:8080` (or a **Media Source** with that URL, local file off).
-4. Flip it horizontally in OBS if you want a mirror view, then click **Start Virtual Camera**.
-Frames carry no overlays. The camera is shared with presence detection, so streaming works only while the Live tab is open.
+## Setup
 
-## Webcam for Discord (Linux, no OBS)
+You need Android 8.0 or later with a camera, and Curbox with API version 3 or later.
+
+1. Install FocusCam, open it, and allow the camera.
+2. Fix the phone in place, facing you.
+3. Tap **Calibration**, then **Record studying**. Study as you normally would for 10 minutes
+   (you can finish early after 3). Recording distractions afterwards is optional.
+4. Open **Timer setup**, tap **Allow access**, and add the requirement to Curbox.
+5. In Curbox, open a blocker group, then **Warning Screen Configuration**.
+6. Choose **Require effort to unlock**, then **Require another app**, and pick FocusCam.
+
+**Don't put FocusCam itself in a blocker.** If you do, Curbox can't open it to check your time.
+
+Portrait and landscape are calibrated separately, and so is each camera, rotation and flip setting.
+
+## Features
+
+### Timers
+
+| Timer | What it does |
+| --- | --- |
+| Reach a study target | Study a set time in the day |
+| Study in a time block | Study a set time between two hours, open until the block ends |
+| Study X, get Y | Every X of study earns Y of unlocked time |
+
+With several timers, choose **AND** (all must be met) or **OR** (any one). With no timers, the
+minutes in the Curbox requirement apply. Totals can reset at midnight.
+
+### Studying
+
+- 2 seconds of studying starts the timer, and 5 seconds without stops it.
+- A phone in view counts as not studying.
+- If the camera sees nobody for 5 seconds, the timer waits 30 seconds after you return.
+- The book icon above the preview shows whether you are studying. A red, struck-through book
+  means you are not.
+- **Screen study:** for studying on the same phone. It needs a focus app on screen and you facing it.
+
+### Sessions
+
+- **Gestures (optional):** hold a thumbs up or an open palm for a second to start or stop a
+  session. A beep confirms it, and time counts only during a session.
+- **Away alarm (optional):** if you are gone too long, the app beeps. If you don't come back in
+  10 to 30 seconds, everything earned in that session is removed.
+- **Screen off (optional):** keeps the camera and timer running while the screen is off.
+
+### Notifications
+
+The study status notification is silent by default. Tap **Notification settings** in the app to
+change sound, status bar and lock screen options. What appears on an always-on display depends
+on your phone.
+
+### Backup
+
+**Settings → Back up** saves your settings, timers and calibration to a zip file, and **Restore**
+loads it. Study time and unlocks are left out. The file holds your stream key, so keep it private.
+
+## Stream to OBS (online version only)
+
+The app serves MJPEG on port 8080, and only when **Stream to OBS** is switched on in Settings.
+
+**USB (most stable)**
+
+1. Run `adb forward tcp:8080 tcp:8080` on the computer.
+2. In OBS, add a **Media Source**, turn **Local File** off, and enter `http://localhost:8080`.
+3. Set **Input Format** to `mjpeg`.
+
+**Wi-Fi:** switch on **Also allow Wi-Fi** and use the URL the app shows, including its key. The
+connection is not encrypted, so use it only on a network you trust.
+
+The **Stream** button also chooses the camera, rotation and flip, and can add or replace the
+picture with your device screen.
+
+### Webcam for Discord (Linux, no OBS)
+
 Needs `adb`, `ffmpeg` and `v4l2loopback` (on Fedora, from RPM Fusion).
-```
+
+```sh
 sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="FocusCam" exclusive_caps=1
 echo v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf
 echo 'options v4l2loopback devices=1 video_nr=10 card_label="FocusCam" exclusive_caps=1' | sudo tee /etc/modprobe.d/v4l2loopback.conf
@@ -55,14 +112,73 @@ install -D scripts/pc-webcam.sh ~/.local/bin/pc-webcam.sh
 install -D scripts/phone-webcam.service ~/.config/systemd/user/phone-webcam.service
 systemctl --user enable --now phone-webcam
 ```
-Pick "FocusCam" in Discord. Several apps and containers can use it at once. The stream switch in the app is remembered. Open the app once after a reboot.
 
-## Signing (needed once)
-Android installs an update over an app only if both are signed with the same key.
+Pick "FocusCam" in Discord. The stream switch is remembered; open the app once after a reboot.
+
+## Privacy
+
+- Camera frames are analysed on the phone and never saved. They leave the phone only if you
+  turn on streaming.
+- Calibration stores very low-resolution brightness patterns and face angles, not pictures.
+- The offline version has no internet permission.
+- The online version can use the network. Google's ML Kit library may send anonymous usage
+  metrics to Google.
+
+## Building
+
+Requirements: JDK 17 or newer and Android SDK platform 37.
+
+The eye and gesture models are not in the repository. Before building, download them into
+`app/src/main/assets/` using the commands in [the build workflow](.github/workflows/build-apk.yml).
+
+```sh
+./gradlew assembleOnlineDebug assembleOfflineDebug
+./gradlew testOnlineDebugUnitTest testOfflineDebugUnitTest
 ```
+
+### Releases
+
+Pushing a tag that starts with `v` runs the workflow. It tests, builds both signed APKs and
+attaches them to a release. The tag becomes the version name.
+
+Signing is needed once. Android installs an update only if it is signed with the same key.
+
+```sh
 keytool -genkeypair -keystore release.jks -alias tpt -keyalg RSA -keysize 2048 -validity 10000
 base64 -w0 release.jks
 ```
-Add the repository secrets `KEYSTORE_B64` (that base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
-Back up `release.jks` and never commit it. Losing it forces an uninstall.
-Apps installed from earlier builds used a different key, so uninstall those once.
+
+Add the repository secrets `KEYSTORE_B64` (that base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
+`KEY_PASSWORD`. Keep `release.jks` backed up and never commit it.
+
+## Project layout
+
+```
+.github/workflows/build-apk.yml   Tests, builds and releases both versions
+scripts/                          Linux webcam helper
+app/src/
+├── main/       Everything shared: screens, timers, detection, Curbox connection
+├── online/     The stream server and network permission
+├── offline/    A stand-in with no network code
+└── test/       Unit tests for the timer, away alarm and gesture logic
+```
+
+## How it talks to Curbox
+
+The app follows [curbox-app/workout-unlock](https://github.com/curbox-app/workout-unlock): the same
+AIDL, client, registration and result flow. Each requirement has the ID `tp1.m<minutes>`. When
+Curbox launches the check screen, the app confirms the caller is the connected Curbox before it
+can return success. Curbox allows 10 minutes on that screen, so build up longer targets first.
+
+## Limitations
+
+- A camera can be fooled, for example by a video. This is a speed bump, not a lock.
+- Detection needs decent light and a fixed phone.
+- It judges whether you look like you are studying, not what you are learning.
+
+## Credits
+
+- Based on the Curbox unlock example, [workout-unlock](https://github.com/curbox-app/workout-unlock).
+- Person detection with an SSD MobileNet model on LiteRT, face detection with ML Kit, eyes and
+  gestures with MediaPipe, camera with CameraX.
+- The thumbs up icon is from Material Icons, under the Apache License 2.0.
