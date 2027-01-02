@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                         else Button({
                             lifecycleScope.launch {
                                 // The ID carries the target: Curbox won't let a registered label change.
-                                status = client.register("tp1.m$minutes", "Sit at your table: $minutes min", CheckPresenceActivity::class.java.name)
+                                status = client.register("tp1.m$minutes", "FocusCam: $minutes min", CheckPresenceActivity::class.java.name)
                             }
                         }) { Text("Add $minutes min requirement to Curbox") }
                 }
