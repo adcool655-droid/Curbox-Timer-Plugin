@@ -42,6 +42,28 @@ class Store(context: Context) {
         get() = p.getString("stream_token", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(16)
             .also { p.edit().putString("stream_token", it).apply() }
 
+    var awayAlarm: Boolean
+        get() = p.getBoolean("away_alarm", false)
+        set(v) = p.edit().putBoolean("away_alarm", v).apply()
+    var awaySeconds: Int
+        get() = p.getInt("away_seconds", 60)
+        set(v) = p.edit().putInt("away_seconds", v).apply()
+    var graceSeconds: Int
+        get() = p.getInt("grace_seconds", 20)
+        set(v) = p.edit().putInt("grace_seconds", v).apply()
+
+    /** Everything that studying adds to, so a cancelled session can be put back. */
+    fun progress(): Map<String, Long> = p.all
+        .filterKeys { k -> listOf("total_", "block_", "earned_", "open_", "s_").any { k.startsWith(it) } }
+        .mapValues { it.value as Long }
+
+    fun restore(saved: Map<String, Long>) {
+        val edit = p.edit()
+        progress().keys.filter { it !in saved }.forEach { edit.remove(it) }
+        saved.forEach { (k, v) -> edit.putLong(k, v) }
+        edit.apply()
+    }
+
     private val key get() = if (dailyReset) "total_${LocalDate.now()}" else "total_all"
     val totalMs get() = p.getLong(key, 0)
     fun add(ms: Long, sessionStart: Long) = p.edit()
