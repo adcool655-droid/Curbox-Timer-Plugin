@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Cam Timer Unlock"
+rootProject.name = "Cam-Timer-Unlock"
 include(":app")
  
