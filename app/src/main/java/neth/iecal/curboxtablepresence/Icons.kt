@@ -20,6 +20,7 @@ private fun icon(name: String, lines: String = "", solid: String = "", width: Fl
 private const val BOOK = "M12,6C10,4.5 7,4 3,4.5V18.5C7,18 10,18.5 12,20C14,18.5 17,18 21,18.5V4.5C17,4 14,4.5 12,6V20"
 
 val clockIcon = icon("clock", lines = "M21,12a9,9 0,1 1,-18 0a9,9 0,1 1,18 0z M12,7v5l3.5,2")
+val settingsIcon = icon("settings", lines = "M18,12a6,6 0,1 1,-12 0a6,6 0,1 1,12 0z M14.5,12a2.5,2.5 0,1 1,-5 0a2.5,2.5 0,1 1,5 0z M12,2v4 M12,18v4 M2,12h4 M18,12h4 M4.9,4.9l2.9,2.9 M16.2,16.2l2.9,2.9 M4.9,19.1l2.9,-2.9 M16.2,7.8l2.9,-2.9")
 val bookIcon = icon("book", lines = BOOK)
 val bookOffIcon = icon("book_off", lines = "$BOOK M3,2L21,22")
 val thumbIcon = icon("thumb", solid = "M1,21h4V9H1v12zM23,10c0,-1.1 -0.9,-2 -2,-2h-6.31l0.95,-4.57 0.03,-0.32c0,-0.41 -0.17,-0.79 -0.44,-1.06L14.17,1 7.59,7.59C7.22,7.95 7,8.45 7,9v10c0,1.1 0.9,2 2,2h9c0.83,0 1.54,-0.5 1.84,-1.22l3.02,-7.05c0.09,-0.23 0.14,-0.47 0.14,-0.73v-2z")
