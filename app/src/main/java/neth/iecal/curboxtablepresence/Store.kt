@@ -27,7 +27,7 @@ class Store(context: Context) {
         get() = p.getInt("rotation", 0)
         set(v) = p.edit().putInt("rotation", v).apply()
     var flip: Boolean
-        get() = p.getBoolean("flip", false)
+        get() = p.getBoolean("flip", true)
         set(v) = p.edit().putBoolean("flip", v).apply()
 
     var streaming: Boolean
