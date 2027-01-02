@@ -35,12 +35,6 @@ android {
             }
         }
     }
-
-    flavorDimensions += "mode"
-    productFlavors {
-        create("stream") { dimension = "mode" }
-    }
-
     signingConfigs {
         create("ci") {
             val f = System.getenv("KEYSTORE_FILE")
