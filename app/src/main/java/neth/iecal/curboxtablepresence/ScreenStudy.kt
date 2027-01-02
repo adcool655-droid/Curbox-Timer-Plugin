@@ -61,7 +61,7 @@ class CameraService : Service() {
 }
 
 @Composable
-fun ScreenStudyControls(context: Context, store: Store, onSetGaze: () -> Unit) {
+fun ScreenStudyControls(context: Context, store: Store, onSetGaze: (() -> Unit)?) {
     var picking by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf(store.focusApps) }
     TextButton({ context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
@@ -80,5 +80,5 @@ fun ScreenStudyControls(context: Context, store: Store, onSetGaze: () -> Unit) {
             }
         }
     }
-    Button(onSetGaze) { Text("I'm looking at the screen: save (3 s)") }
+    if (onSetGaze != null) Button(onSetGaze) { Text("I'm looking at the screen: save (3 s)") }
 }
