@@ -1,8 +1,6 @@
 package neth.iecal.curboxtablepresence
 
 import android.app.*
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -13,36 +11,10 @@ import android.graphics.Paint
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.provider.Settings
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import kotlin.math.abs
-
-/** The app on screen, from Usage Access. Null until access is granted. */
-class ForegroundApp(context: Context) {
-    private val usage = context.getSystemService(UsageStatsManager::class.java)
-    private var since = System.currentTimeMillis() - 3_600_000
-    private var current: String? = null
-
-    @Suppress("DEPRECATION")
-    fun read(): String? {
-        val now = System.currentTimeMillis()
-        val events = usage.queryEvents(since, now)
-        val e = UsageEvents.Event()
-        while (events.getNextEvent(e)) if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) current = e.packageName
-        since = now - 2000
-        return current
-    }
-}
 
 /** Saved: [1, yaw, pitch, roll, eyes, gaze x min, x max, y min, y max], from looking around the screen. */
 fun screenRange(samples: List<FloatArray>): FloatArray {
@@ -113,40 +85,4 @@ class CameraService : Service() {
             .apply { setReferenceCounted(false); acquire() }
         return START_NOT_STICKY
     }
-}
-
-@Composable
-fun ScreenStudyControls(context: Context, store: Store, onSetGaze: (() -> Unit)?) {
-    var picking by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf(store.focusApps) }
-    TextButton({ context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
-    TextButton({ picking = true }) { Text("Focus apps (${chosen.size})") }
-    if (picking) {
-        var query by remember { mutableStateOf("") }
-        val apps = remember {
-            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            context.packageManager.queryIntentActivities(launcher, 0)
-                .map { it.activityInfo.packageName to it.loadLabel(context.packageManager).toString() }
-                .distinctBy { it.first }.sortedBy { it.second.lowercase() }
-        }
-        AlertDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = { TextButton({ picking = false }) { Text("Done") } },
-            title = { Text("Focus apps") },
-            text = {
-                Column {
-                    OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true)
-                    val shown = remember(query) { apps.filter { it.second.contains(query, ignoreCase = true) } }
-                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        items(shown, key = { it.first }) { (id, label) ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(id in chosen, { chosen = if (it) chosen + id else chosen - id; store.focusApps = chosen })
-                                Text(label)
-                            }
-                        }
-                    }
-                }
-            })
-    }
-    if (onSetGaze != null) Button(onSetGaze) { Text("Calibrate eyes: look around all edges of the screen") }
 }
