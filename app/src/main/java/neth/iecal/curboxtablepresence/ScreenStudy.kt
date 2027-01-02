@@ -63,26 +63,26 @@ class AlwaysOn : LifecycleOwner {
     fun end() { registry.currentState = Lifecycle.State.DESTROYED }
 }
 
-/** One notification: green tick while studying, red cross while not. Also the camera service's. */
-fun studyNote(context: Context, studying: Boolean): Notification {
+/** One notification: green tick while studying, red cross while not, grey while waiting (null). Also the camera service's. */
+fun studyNote(context: Context, studying: Boolean?): Notification {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
         NotificationChannel("study", "Study timer", NotificationManager.IMPORTANCE_LOW))
-    val color = if (studying) Color.rgb(46, 160, 67) else Color.rgb(218, 54, 51)
+    val color = when (studying) { true -> Color.rgb(46, 160, 67); false -> Color.rgb(218, 54, 51); null -> Color.GRAY }
     val dot = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
     Canvas(dot).drawCircle(48f, 48f, 44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
     @Suppress("DEPRECATION")
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, "study") else Notification.Builder(context)
-    return builder.setSmallIcon(if (studying) android.R.drawable.checkbox_on_background else android.R.drawable.ic_delete)
+    return builder.setSmallIcon(when (studying) { true -> android.R.drawable.checkbox_on_background; false -> android.R.drawable.ic_delete; null -> android.R.drawable.ic_menu_camera })
         .setLargeIcon(dot).setColor(color).setOnlyAlertOnce(true)
-        .setContentTitle(if (studying) "Studying" else "Not studying").build()
+        .setContentTitle(when (studying) { true -> "Studying"; false -> "Not studying"; null -> "Waiting for your gesture" }).build()
 }
 
 /** Only keeps camera access alive; the screen still does the work. */
 class CameraService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val note = studyNote(this, false)
+        val note = studyNote(this, if (Store(this).gesture != 0) null else false)
         if (Build.VERSION.SDK_INT >= 30) startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
         else startForeground(1, note)
         return START_NOT_STICKY
