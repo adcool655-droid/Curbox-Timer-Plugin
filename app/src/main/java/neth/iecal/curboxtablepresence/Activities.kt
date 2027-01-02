@@ -87,10 +87,6 @@ class MainActivity : ComponentActivity() {
                 Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(16.dp),
                 containerColor = teal, contentColor = mist) { Icon(Icons.Filled.Settings, "Settings") }
             if (onboarded && timersOpen) BigPopup("Timer setup", { timersOpen = false }) {
-                var changes by remember { mutableIntStateOf(0) }
-                TimerSetup(store) { changes++ }
-                // Curbox needs a minute count for the requirement: the first timer's, within its limits.
-                val minutes = remember(changes) { store.timers.firstOrNull()?.let { (it.need / 60).coerceIn(5, 480) } ?: store.targetMinutes }
                 var reset by remember { mutableStateOf(store.dailyReset) }
                 Row { Switch(reset, { reset = it; store.dailyReset = it }); Text(" Reset at midnight") }
                 var present by remember { mutableStateOf(store.requirePresent) }
@@ -100,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 val approve = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
                     lifecycleScope.launch { client.refresh() }
                 }
+                TimerSetup(store) { group, minutes ->
                 when (val s = state) {
                     is CurboxState.NotInstalled -> Text("Curbox not found.")
                     is CurboxState.ChooseInstall -> s.installs.forEach { i -> Button({ client.choose(i) }) { Text("Use ${i.label} (${i.packageName})") } }
@@ -111,9 +108,11 @@ class MainActivity : ComponentActivity() {
                         else Button({
                             lifecycleScope.launch {
                                 // The ID carries the target: Curbox won't let a registered label change.
-                                status = client.register("tp1.m$minutes", "FocusCam: $minutes min", CheckPresenceActivity::class.java.name)
+                                status = client.register(if (group == 0) "tp1.m$minutes" else "tp1.g$group.m$minutes",
+                                    if (group == 0) "FocusCam: $minutes min" else "FocusCam ${groupName(group)}: $minutes min", CheckPresenceActivity::class.java.name)
                             }
-                        }) { Text("Add $minutes min requirement to Curbox") }
+                        }) { Text("Add ${groupName(group)} ($minutes min) to Curbox") }
+                }
                 }
                 Text(status)
             }
@@ -153,23 +152,26 @@ class CheckPresenceActivity : ComponentActivity() {
         val store = Store(this)
         val id = intent.getStringExtra(Curbox.EXTRA_CONDITION_ID)
         val request = intent.getStringExtra(Curbox.EXTRA_REQUEST_ID)
-        val minutes = id?.let { Regex("tp1\\.m(\\d{1,3})").matchEntire(it) }?.groupValues?.get(1)?.toInt()
+        val match = id?.let { Regex("tp1(?:\\.g(\\d{1,4}))?\\.m(\\d{1,3})").matchEntire(it) }
+        // No group part means Group 1, including requirements added before groups.
+        val group = match?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val minutes = match?.groupValues?.get(2)?.toInt()
         val expected = store.curboxPackage
         if (intent.action != Curbox.ACTION_CHECK || expected == null || callingPackage != expected ||
             minutes == null || minutes !in 5..480 || request.isNullOrEmpty() || request.length > 100) {
             finish(); return
         }
         page {
-            if (store.timers.isNotEmpty() && store.isUnlocked(minutes)) LaunchedEffect(Unit) {
+            if (store.timers(group).isNotEmpty() && store.isUnlocked(minutes, group)) LaunchedEffect(Unit) {
                 setResult(RESULT_OK, Intent().putExtra(Curbox.EXTRA_REQUEST_ID, request)); finish()
             }
             val header: @Composable () -> Unit = {
-                Text("Need $minutes min of study. You have ${hms(store.totalMs)}.")
+                Text("${groupName(group)}: need $minutes min of study. You have ${hms(store.totalMs)}.")
                 Text("Curbox allows 10 minutes here. If you need more, build up time in the app first.")
                 TextButton({ finish() }) { Text("Give up") }
             }
             PresenceScreen(this@CheckPresenceActivity, allowSetup = false, wide = isWide(), header = header) { seated ->
-                if (!answered && store.isUnlocked(minutes) && (seated || store.timers.isNotEmpty() || !store.requirePresent)) {
+                if (!answered && store.isUnlocked(minutes, group) && (seated || store.timers(group).isNotEmpty() || !store.requirePresent)) {
                     answered = true
                     setResult(RESULT_OK, Intent().putExtra(Curbox.EXTRA_REQUEST_ID, request))
                     finish()
