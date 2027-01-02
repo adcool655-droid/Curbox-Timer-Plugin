@@ -2,6 +2,8 @@ package neth.iecal.curboxtablepresence
 
 import android.Manifest
 import android.content.Context
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import android.app.NotificationManager
 import android.content.res.Configuration
@@ -105,7 +107,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var lost by remember { mutableStateOf(false) }
     val tick by rememberUpdatedState(onTick)
 
-    DisposableEffect(view, screenMode) {
+    DisposableEffect(view, screenMode, ScreenCast.running) {
         var disposed = false
         lastFrame = SystemClock.elapsedRealtime(); lost = false
         val exec = Executors.newSingleThreadExecutor()
@@ -117,7 +119,8 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
         val foreground = ForegroundApp(activity)
         val gazeSamples = mutableListOf<FloatArray>()
         // The Curbox check screen stays tied to its activity.
-        val background = if (screenMode && allowSetup) AlwaysOn() else null
+        // Sharing the screen also means leaving this app, so the camera must carry on.
+        val background = if ((screenMode || ScreenCast.running) && allowSetup) AlwaysOn() else null
         if (background != null) ContextCompat.startForegroundService(activity, Intent(activity, CameraService::class.java))
         val machine = PresenceMachine()
         var start = 0L
@@ -140,7 +143,7 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
                 }
                 val raw = image.toBitmap()
                 val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
-                Stream.offer(bmp)
+                if (Stream.active) Stream.offer(ScreenCast.compose(bmp))
                 // Preview every frame; detection stays at 4 a second on its own thread.
                 frame = bmp; lastFrame = now
                 if (detect) {
@@ -247,14 +250,18 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
     var calibrate by remember { mutableStateOf(false) }
     // Derived, so the panel doesn't redraw on every camera frame.
     val ratio by remember(view) { derivedStateOf { frame?.let { it.width.toFloat() / it.height } ?: 0.75f } }
+    var streamMenu by remember { mutableStateOf(false) }
     val controls: @Composable () -> Unit = {
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton({ back = !back; store.backCamera = back }) { Text(if (back) "Camera: Back" else "Camera: Front") }
-            TextButton({ rotation = (rotation + 90) % 360; store.rotation = rotation }) { Text("Rotate: $rotation°") }
-            TextButton({ flip = !flip; store.flip = flip }) { Text(if (flip) "Flip: On" else "Flip: Off") }
+        Row {
+            TextButton({ streamMenu = true }) { Text("Stream") }
             if (allowSetup) TextButton({ calibrate = true }) { Text("Calibration") }
         }
     }
+    if (streamMenu) StreamDialog(activity, store, camera = {
+        TextButton({ back = !back; store.backCamera = back }) { Text(if (back) "Camera: Back" else "Camera: Front") }
+        TextButton({ rotation = (rotation + 90) % 360; store.rotation = rotation }) { Text("Rotate: $rotation°") }
+        TextButton({ flip = !flip; store.flip = flip }) { Text(if (flip) "Flip: On" else "Flip: Off") }
+    }) { streamMenu = false }
     if (calibrate) AlertDialog(onDismissRequest = { calibrate = false }, title = { Text("Calibration") },
         confirmButton = { TextButton({ calibrate = false }) { Text("Close") } },
         text = {
@@ -270,7 +277,14 @@ fun PresenceScreen(activity: ComponentActivity, allowSetup: Boolean = true, tab:
             }
         })
     val preview: @Composable (Modifier) -> Unit = { modifier ->
-        frame?.let { bmp -> Image(bmp.asImageBitmap(), null, modifier, contentScale = ContentScale.Fit) }
+        frame?.let { bmp ->
+            // With the overlay on, show what is streamed and let fingers move it.
+            val shown = ScreenCast.compose(bmp)
+            val drag = if (ScreenCast.running && ScreenCast.source == 1) modifier.pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ -> ScreenCast.move(pan.x / size.width, pan.y / size.height, zoom) }
+            } else modifier
+            Image((if (ScreenCast.source == 1) shown else bmp).asImageBitmap(), null, drag, contentScale = ContentScale.Fit)
+        }
     }
     val panel: @Composable ColumnScope.() -> Unit = {
         header()
