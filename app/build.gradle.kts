@@ -38,7 +38,6 @@ android {
 
     flavorDimensions += "mode"
     productFlavors {
-        create("plain") { dimension = "mode" }
         create("stream") { dimension = "mode" }
     }
 
