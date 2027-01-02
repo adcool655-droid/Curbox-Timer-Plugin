@@ -34,9 +34,18 @@ class ForegroundApp(context: Context) {
     }
 }
 
-/** Head within about 18 degrees of the saved screen pose, eyes not shut. */
+/** Saved: [1, yaw, pitch, roll, eyes, gaze x min, x max, y min, y max], from looking around the screen. */
+fun screenRange(samples: List<FloatArray>): FloatArray {
+    fun sorted(i: Int) = samples.map { it[i] }.sorted()
+    fun low(i: Int) = sorted(i)[samples.size / 20]
+    fun high(i: Int) = sorted(i)[samples.size - 1 - samples.size / 20]
+    return FloatArray(5) { sorted(it)[samples.size / 2] } + floatArrayOf(low(5), high(5), low(6), high(6))
+}
+
+/** Head near the saved pose, eyes open and pointing inside the screen's range. */
 fun lookingAtScreen(face: FloatArray, saved: FloatArray) =
-    face[0] == 1f && face[4] > 0.25f && (1..2).all { abs(face[it] - saved[it]) < 0.4f }
+    face[0] == 1f && face[4] > 0.25f && (1..3).all { abs(face[it] - saved[it]) < 0.4f } &&
+        face[5] in saved[5] - 0.12f..saved[6] + 0.12f && face[6] in saved[7] - 0.15f..saved[8] + 0.15f
 
 /** A lifecycle that stays resumed, so the camera outlives the activity going to the background. */
 class AlwaysOn : LifecycleOwner {
@@ -80,5 +89,5 @@ fun ScreenStudyControls(context: Context, store: Store, onSetGaze: (() -> Unit)?
             }
         }
     }
-    if (onSetGaze != null) Button(onSetGaze) { Text("I'm looking at the screen: save (3 s)") }
+    if (onSetGaze != null) Button(onSetGaze) { Text("Calibrate eyes: look around all edges of the screen") }
 }
