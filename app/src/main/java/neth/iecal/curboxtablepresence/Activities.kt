@@ -50,7 +50,8 @@ private fun isWide() = LocalConfiguration.current.orientation == Configuration.O
 private fun ComponentActivity.page(content: @Composable ColumnScope.() -> Unit) {
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     // Follows the phone, unless auto-rotate is off.
-    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+    val autoRotate = android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+    requestedOrientation = if (autoRotate) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR else ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     setContent { MaterialTheme(palette) { Surface(Modifier.fillMaxSize()) {
         val base = Modifier.safeDrawingPadding().padding(16.dp)
         Column(if (isWide()) base else base.verticalScroll(rememberScrollState()), content = content)
