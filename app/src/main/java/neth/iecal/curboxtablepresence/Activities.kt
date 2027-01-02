@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 var reset by remember { mutableStateOf(store.dailyReset) }
                 Row { Switch(reset, { reset = it; store.dailyReset = it }); Text(" Reset at midnight") }
                 var present by remember { mutableStateOf(store.requirePresent) }
-                Row { Switch(present, { present = it; store.requirePresent = it }); Text(" Must be seated to unlock") }
+                Row { Switch(present, { present = it; store.requirePresent = it }); Text(" Must be studying to unlock") }
 
                 val state by client.state.collectAsState()
                 val approve = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -95,9 +95,9 @@ class CheckPresenceActivity : ComponentActivity() {
             finish(); return
         }
         page {
-            Text("Need $minutes min seated. You have ${hms(store.totalMs)}.")
+            Text("Need $minutes min of study. You have ${hms(store.totalMs)}.")
             Text("Curbox allows 10 minutes here. If you need more, build up time in the app first.")
-            PresenceScreen(this@CheckPresenceActivity) { seated ->
+            PresenceScreen(this@CheckPresenceActivity, allowSetup = false) { seated ->
                 if (!answered && store.totalMs >= minutes * 60_000L && (seated || !store.requirePresent)) {
                     answered = true
                     setResult(RESULT_OK, Intent().putExtra(Curbox.EXTRA_REQUEST_ID, request))
