@@ -30,7 +30,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Plain and Stream Debug APKs
-        run: ./gradlew testPlainDebugUnitTest assemblePlainDebug assembleStreamDebug
+        run: ./gradlew testPlainDebugUnitTest assembleStreamDebug
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
